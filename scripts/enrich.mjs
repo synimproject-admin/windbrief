@@ -21,37 +21,51 @@ async function realUrl(u) {
 
 const ENT = { amp: "&", quot: '"', apos: "'", lt: "<", gt: ">", nbsp: " ", rsquo: "’", lsquo: "‘", rdquo: "”", ldquo: "“", ndash: "–", mdash: "—", hellip: "…", pound: "£", euro: "€" };
 const decode = (s) => s.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16))).replace(/&([a-z]+);/gi, (m, n) => ENT[n] ?? m);
-async function description(url) {
+async function page(url) {
   const res = await fetch(url, { headers: { "user-agent": UA, accept: "text/html" }, signal: AbortSignal.timeout(12000) });
-  if (!res.ok || !/html/.test(res.headers.get("content-type") ?? "")) return null;
+  if (!res.ok || !/html/.test(res.headers.get("content-type") ?? "")) return {};
   const head = (await res.text()).slice(0, 200000);
-  const pick = (name) => head.match(new RegExp(`<meta[^>]+(?:property|name)=["']${name}["'][^>]+content=["']([^"']{50,})["']`, "i"))?.[1]
-    ?? head.match(new RegExp(`<meta[^>]+content=["']([^"']{50,})["'][^>]+(?:property|name)=["']${name}["']`, "i"))?.[1];
+  const pick = (name, min = 50) => head.match(new RegExp(`<meta[^>]+(?:property|name)=["']${name}["'][^>]+content=["']([^"']{${min},})["']`, "i"))?.[1]
+    ?? head.match(new RegExp(`<meta[^>]+content=["']([^"']{${min},})["'][^>]+(?:property|name)=["']${name}["']`, "i"))?.[1];
+  const out = {};
+  // The preview picture the publisher itself offers for links to this article.
+  let img = pick("og:image(?::secure_url)?", 12) ?? pick("twitter:image(?::src)?", 12);
+  if (img) {
+    try { img = new URL(decode(img), url).href; } catch { img = null; }
+    if (img && /^https:\/\//.test(img) && !/logo|favicon|default|placeholder|sprite|avatar/i.test(img) && img.length < 600) out.img = img;
+  }
   const d = pick("og:description") ?? pick("description") ?? pick("twitter:description");
-  if (!d) return null;
-  const text = decode(d).replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
-  if (/cookies|subscribe|sign up|javascript|latest news|breaking news/i.test(text) && text.length < 140) return null;
-  return text.length > 420 ? text.slice(0, 419).replace(/\s+\S*$/, "") + "…" : text;
+  if (d) {
+    const text = decode(d).replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+    if (!(/cookies|subscribe|sign up|javascript|latest news|breaking news/i.test(text) && text.length < 140))
+      out.desc = text.length > 420 ? text.slice(0, 419).replace(/\s+\S*$/, "") + "…" : text;
+  }
+  return out;
 }
 
 export async function enrich(items) {
   const cutoff = Date.now() - 72 * 36e5;
-  const todo = items.filter((it) => !it.hidden && (it.rs ?? 0) < 2 && it.url.includes("news.google.com") && Date.parse(it.date) > cutoff)
+  const isGN = (u) => u.includes("news.google.com");
+  const todo = items.filter((it) => !it.hidden && Date.parse(it.date) > cutoff && (isGN(it.url) ? (it.rs ?? 0) < 2 : !it.im))
     .sort((a, b) => (b.score + (b.lang ? 40 : 0)) - (a.score + (a.lang ? 40 : 0))).slice(0, PER_RUN);
-  let links = 0, briefs = 0;
+  let links = 0, briefs = 0, images = 0;
   const work = async (it) => {
-    it.rs = (it.rs ?? 0) + 1;
     try {
-      const url = await realUrl(it.url);
-      if (!url) return;
-      it.url = url; links++;
-      if (!it.brief) {
-        let d = await description(url).catch(() => null);
-        if (d && it.lang) d = await translateText(d, it.lang).catch(() => null);
+      if (isGN(it.url)) {
+        it.rs = (it.rs ?? 0) + 1;
+        const url = await realUrl(it.url);
+        if (!url) return;
+        it.url = url; links++;
+      }
+      it.im = 1;
+      const pg = await page(it.url).catch(() => ({}));
+      if (pg.img) { it.img = pg.img; images++; }
+      if (!it.brief && pg.desc) {
+        const d = it.lang ? await translateText(pg.desc, it.lang).catch(() => null) : pg.desc;
         if (d && d.toLowerCase() !== it.title.toLowerCase()) { it.brief = d; briefs++; }
       }
     } catch {}
   };
-  for (let i = 0; i < todo.length; i += 3) { await Promise.all(todo.slice(i, i + 3).map(work)); await sleep(500); }
-  return { tried: todo.length, links, briefs };
+  for (let i = 0; i < todo.length; i += 4) { await Promise.all(todo.slice(i, i + 4).map((it) => Promise.race([work(it), sleep(25000)]))); await sleep(400); }
+  return { tried: todo.length, links, briefs, images };
 }

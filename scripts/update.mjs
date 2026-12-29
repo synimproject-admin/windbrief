@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { XMLParser } from "fast-xml-parser";
 import { SEARCHES, FEEDS, FOREIGN, TIER1, BLOCKED } from "./sources.mjs";
-import { translateTitles } from "./translate.mjs";
+import { translateTitles, translateText } from "./translate.mjs";
 import { SEGMENTS, TOPICS, REGIONS, COUNTRIES, COUNTRY_MATCHERS, COMPANY_MATCHERS, regionOf } from "./taxonomy.mjs";
 import { classifyWithAI } from "./ai.mjs";
 import { addFactSheets } from "./facts.mjs";
@@ -234,7 +234,20 @@ async function main() {
   const lk = await lookupProjects(items, store.meta);
   console.log(`project lookups ${lk.tried}: ${lk.wiki} with a public record, ${lk.geo} placed by region`);
   const en = await enrich(items);
-  console.log(`publisher links ${en.links}/${en.tried}, summaries ${en.briefs}`);
+  console.log(`publisher pages ${en.tried}: links ${en.links}, summaries ${en.briefs}, pictures ${en.images}`);
+  // Outlet names written in another script get an English reading next to the original.
+  let named = 0;
+  for (const it of items) {
+    if (!it.lang || it.srcEn !== undefined || !/[^\u0000-\u024F]/.test(it.source)) continue;
+    const key = `s|${it.source}`;
+    if (!(key in store.meta.tr) && named < 80) {
+      named++;
+      try { store.meta.tr[key] = (await translateText(it.source, it.lang)).trim(); } catch { continue; }
+      await new Promise((r) => setTimeout(r, 120));
+    }
+    const en2 = store.meta.tr[key];
+    if (en2 !== undefined) it.srcEn = en2 && en2.toLowerCase() !== it.source.toLowerCase() ? en2 : "";
+  }
 
   // Normalise fields against the vocabulary.
   for (const it of items) {
@@ -249,7 +262,7 @@ async function main() {
   const clean = items.map(({ _t, ...it }) => it).sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
   await mkdir(new URL("docs/data/", ROOT), { recursive: true });
   await writeFile(STORE, JSON.stringify({ meta: store.meta, items: clean }));
-  const published = clean.filter((it) => !it.hidden).map(({ snippet, seen, cls, hidden, lk, rs, ...it }) => it);
+  const published = clean.filter((it) => !it.hidden).map(({ snippet, seen, cls, hidden, lk, rs, im, ...it }) => it);
   await writeFile(OUT, JSON.stringify({ generated: new Date(now).toISOString(), mode, sourcesOk: ok, sourcesTotal: sources.length, items: published }));
   console.log(`published ${published.length} stories (${mode})`);
 }

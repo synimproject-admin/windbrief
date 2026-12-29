@@ -326,3 +326,25 @@ kbd { font: 500 0.6875rem var(--sans); border: 1px solid var(--rule); border-rad
 .story .meta .lang::before { content: "·"; margin: 0 0.45rem; color: var(--ink-3); }
 .detail .orig { font-size: 0.8125rem; color: var(--ink-3); margin-top: 0.5rem; }
 .detail .lmap { margin-bottom: 0.25rem; }
+
+/* Story sheet: one tinted panel per kind of information */
+.detail .pic { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 10px; margin-top: 1rem; background: var(--paper-2); }
+.sec { --tone: var(--accent); margin-top: 1.25rem; padding: 0.9rem 1rem 1rem; border-radius: 12px; background: color-mix(in oklch, var(--tone) 9%, var(--paper)); }
+.sec:empty { display: none; }
+.sec > h3 { margin: 0 0 0.6rem; color: color-mix(in oklch, var(--tone) 70%, var(--ink)); display: flex; align-items: center; gap: 0.45rem; }
+.sec > h3::before { content: ""; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--tone); }
+.sec > h3 + h3, .sec > ul + h3 { margin-top: 1.1rem; }
+.sec .facts, .sec .facts dt, .sec .facts dd, .sec .coverage li { border-color: color-mix(in oklch, var(--tone) 22%, var(--paper)); }
+.sec .note { margin-bottom: 0; }
+.sec .headline-fact { margin: 0 0 0.6rem; }
+.sec-where { --tone: oklch(0.6 0.11 200); }
+.sec-sheet { --tone: oklch(0.58 0.12 150); }
+.sec-about { --tone: oklch(0.66 0.13 70); }
+.sec-src { --tone: oklch(0.56 0.12 290); }
+.sec-where .lmap { margin: 0; }
+
+.draft { width: 100%; margin-top: 0.75rem; padding: 0.8rem 0.9rem; font: 400 0.875rem/1.5 var(--sans); color: var(--ink); background: var(--paper-2); border: 1px solid var(--rule); border-radius: 10px; resize: vertical; }
+.draft:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.draft-opts { display: flex; gap: 1rem; align-items: center; margin-top: 0.9rem; font-size: 0.875rem; color: var(--ink-2); }
+.draft-opts select { font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: 8px; padding: 0.3rem 0.5rem; }
+.draft-opts label { display: inline-flex; align-items: center; gap: 0.35rem; }

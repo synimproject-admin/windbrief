@@ -45,6 +45,7 @@ const LANGS = { es: "Spanish", pt: "Portuguese", fr: "French", de: "German", it:
 // Non-English articles open already translated to English.
 const enUrl = (u, lang) => (lang && /^https?:\/\//i.test(u ?? "") && !u.includes("news.google.com") ? `https://translate.google.com/translate?sl=auto&tl=en&u=${encodeURIComponent(u)}` : safeUrl(u));
 const linkOf = (it) => enUrl(it.url, it.lang);
+const srcName = (it) => (it.srcEn ? `${it.source} (${it.srcEn})` : it.source);
 
 const WIND = ["Offshore wind", "Floating wind", "Onshore wind", "Wind (general)"];
 const FACETS = [
@@ -241,7 +242,7 @@ function storyRow(it, i) {
       h("h3", {}, h("a", { href: linkOf(it), target: prefs.newTab ? "_blank" : null, rel: "noopener", onclick: () => markRead(it), onauxclick: () => markRead(it) }, it.title)),
       it.brief ? h("p", { class: "brief" }, it.brief) : null,
       h("div", { class: "meta" },
-        h("span", { class: "src" }, it.source),
+        h("span", { class: "src" }, srcName(it)),
         it.lang ? h("span", { class: "lang", title: it.orig ?? "" }, `Translated from ${LANGS[it.lang] ?? it.lang}`) : null,
         (it.n ?? 1) > 1 ? h("span", {}, `+${it.n - 1} more`) : null,
         h("span", { class: "sep" }), h("span", {}, isNew ? "New · " : "", ago(it.date) + " ago"),
@@ -324,24 +325,42 @@ async function openDetail(it) {
   const coverage = [{ n: it.source, u: it.url, l: it.lang }, ...(it.sources ?? [])];
   const mapBox = h("div", {});
   const el = $("#detail");
+  const about = [];
+  const arow = (k, v) => { if (v) about.push(h("dt", {}, k), h("dd", {}, v)); };
+  arow("Published", new Date(it.date).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }));
+  arow("Outlet", srcName(it));
+  arow("Original language", it.lang ? `${LANGS[it.lang] ?? it.lang}, translated to English` : "English");
+  arow("Original headline", it.lang ? it.orig : null);
+  arow("Coverage", coverage.length > 1 ? `${coverage.length} outlets carry this story` : "One outlet so far");
+  arow("Importance", `${Math.round(it.score)} / 100${onWatch(it) ? " · on your watchlist" : ""}`);
+  arow("Capacity in headline", !f?.capacity_mw ? cap : null);
+  const pic = it.img ? h("img", { class: "pic", src: it.img, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : null;
+  if (pic) pic.onerror = () => pic.remove();
+  mapBox.className = "sec sec-where";
   put(el,
-    h("div", { class: "detail-top" }, h("span", {}, `${it.source} · ${ago(it.date)} ago`), h("button", { class: "icon-btn", "aria-label": "Close details", onclick: closeDetail }, svg(ICON.close))),
+    h("div", { class: "detail-top" }, h("span", {}, `${srcName(it)} · ${ago(it.date)} ago`), h("button", { class: "icon-btn", "aria-label": "Close details", onclick: closeDetail }, svg(ICON.close))),
     h("h2", {}, it.title),
     it.lang ? h("p", { class: "orig" }, `Translated from ${LANGS[it.lang] ?? it.lang}. Original: `, h("a", { href: safeUrl(it.url), target: "_blank", rel: "noopener" }, it.orig ?? "open")) : null,
+    pic,
     it.brief ? h("p", { class: "brief" }, it.brief) : null,
     h("div", { class: "cta" },
       h("a", { class: "btn", href: linkOf(it), target: "_blank", rel: "noopener", onclick: () => markRead(it) }, it.lang ? "Read in English" : "Read the article", svg(ICON.arrow)),
       h("button", { class: "btn line", onclick: () => copyBullets([it]) }, "Copy as bullet"),
+      h("button", { class: "btn ghost", onclick: () => shareOne("mail", it) }, "Email"),
+      h("button", { class: "btn ghost", onclick: () => shareOne("wa", it) }, "WhatsApp"),
       h("button", { class: "btn ghost", onclick: () => { toggleSaved(it); openDetail(it); } }, saved[it.id] ? "Saved" : "Save")),
     mapBox,
-    cap ? h("div", { class: "headline-fact" }, h("strong", {}, cap), h("span", {}, f?.capacity_mw ? "project capacity" : "mentioned in the headline")) : null,
-    h("h3", {}, f ? "Project sheet" : "At a glance"),
-    h("dl", { class: "facts" }, rows),
-    h("p", { class: "note" }, f ? (f.origin ? `Project data from ${f.origin}; it may lag behind the news. Sources below.` : "Project data researched on the web. Sources below.")
-      : "No public project record was matched to this story yet."),
-    h("h3", {}, coverage.length > 1 ? `Coverage · ${coverage.length} outlets` : "Source"),
-    h("ul", { class: "coverage" }, coverage.map((s) => h("li", {}, h("a", { href: enUrl(s.u, s.l), target: "_blank", rel: "noopener" }, s.n), h("span", {}, s.l ? "Open in English ↗" : "Open ↗")))),
-    f?.sources?.length ? [h("h3", {}, "Project sheet sources"), h("ul", { class: "coverage" }, f.sources.map((s) => h("li", {}, h("a", { href: safeUrl(s.url), target: "_blank", rel: "noopener" }, s.title || s.url), h("span", {}, "Open ↗"))))] : null,
+    h("section", { class: "sec sec-sheet" },
+      h("h3", {}, f ? "Project sheet" : "At a glance"),
+      cap && f?.capacity_mw ? h("div", { class: "headline-fact" }, h("strong", {}, cap), h("span", {}, "project capacity")) : null,
+      h("dl", { class: "facts" }, rows),
+      h("p", { class: "note" }, f ? (f.origin ? `Project data from ${f.origin}; it may lag behind the news.` : "Project data researched on the web.")
+        : "No public project record was matched to this story yet.")),
+    h("section", { class: "sec sec-about" }, h("h3", {}, "About this story"), h("dl", { class: "facts" }, about)),
+    h("section", { class: "sec sec-src" },
+      h("h3", {}, coverage.length > 1 ? `Coverage · ${coverage.length} outlets` : "Source"),
+      h("ul", { class: "coverage" }, coverage.map((s) => h("li", {}, h("a", { href: enUrl(s.u, s.l), target: "_blank", rel: "noopener" }, s === coverage[0] ? srcName(it) : s.n), h("span", {}, s.l ? "Open in English ↗" : "Open ↗")))),
+      f?.sources?.length ? [h("h3", {}, "Project sheet sources"), h("ul", { class: "coverage" }, f.sources.map((s) => h("li", {}, h("a", { href: safeUrl(s.url), target: "_blank", rel: "noopener" }, s.title), h("span", {}, "Open ↗"))))] : null),
   );
   el.hidden = false; $("#scrim").hidden = false; el.scrollTop = 0; el.focus();
 
@@ -475,6 +494,7 @@ $("#install").addEventListener("click", async () => { await installEvt?.prompt()
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 
 $("#settingsBtn").addEventListener("click", openSettings);
+$("#draftBtn").addEventListener("click", openDraft);
 $("#copyAll").addEventListener("click", () => copyBullets(visible().slice(0, state.tab === "map" ? 250 : state.limit)));
 $("#csv").addEventListener("click", () => downloadCsv(visible()));
 render();
@@ -483,15 +503,69 @@ setInterval(() => { if (!document.hidden && prefs.refreshMin && Date.now() - las
 document.addEventListener("visibilitychange", () => { if (!document.hidden && data.generated && Date.now() - Date.parse(data.generated) > 20 * 6e4) load(); });
 setInterval(renderEdition, 6e4);
 
+// ---------- written summary ----------
+const factText = (it) => { const f = it.facts; if (!f) return ""; const own = (f.owners ?? []).map((o) => o.name + (o.stake ? ` ${o.stake}` : "")).join(", "); const bits = [f.capacity_mw ? `${f.capacity_mw.toLocaleString("en-GB")} MW` : "", f.status, [f.location, f.country].filter(Boolean).join(", "), own && `owners: ${own}`].filter(Boolean); return bits.length ? ` Project (${f.project}): ${bits.join("; ")}.` : ""; };
+const SECTIONS = [
+  ["Policy, auctions and permitting", (it) => POLICY.includes(it.topic)],
+  ["Offshore and floating wind", (it) => /Offshore|Floating/.test(it.segment)],
+  ["Onshore wind and the wider wind industry", (it) => /wind/i.test(it.segment)],
+  ["Grid, storage and other renewables", () => true],
+];
+function writeSummary(items, links) {
+  const day = new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  const left = [...items], out = [`Wind energy brief · ${day}`, `${items.length} stories from the last ${state.range >= 168 ? "7 days" : state.range + " hours"}, most important first in each section.`];
+  for (const [name, test] of SECTIONS) {
+    const mine = left.filter(test);
+    if (!mine.length) continue;
+    for (const it of mine) left.splice(left.indexOf(it), 1);
+    out.push("", name.toUpperCase());
+    for (const it of mine) out.push(`• ${it.title}.${it.brief ? " " + it.brief : ""}${factText(it)} (${srcName(it)}, ${dayOf(it)})${links ? "\n  " + linkOf(it) : ""}`);
+  }
+  return out.join("\n");
+}
+async function sendText(kind, subject, text) {
+  if (kind === "copy") { try { await navigator.clipboard.writeText(text); toast("Copied."); } catch { toast("Couldn't copy. Your browser blocked the clipboard."); } return; }
+  // Long texts do not fit in a link: copy them so they can be pasted into the new message.
+  const long = encodeURIComponent(text).length > (kind === "mail" ? 1800 : 6000);
+  if (long) { try { await navigator.clipboard.writeText(text); toast(kind === "mail" ? "Text copied. Paste it into the email that opens." : "Text copied. Paste it into the WhatsApp chat."); } catch {} }
+  const url = kind === "mail" ? `mailto:?subject=${encodeURIComponent(subject)}${long ? "" : `&body=${encodeURIComponent(text)}`}` : `https://wa.me/?text=${encodeURIComponent(long ? subject : text)}`;
+  if (kind === "mail") location.href = url; else window.open(url, "_blank", "noopener");
+}
+const shareOne = (kind, it) => sendText(kind, it.title, `${it.title}.${it.brief ? " " + it.brief : ""}${factText(it)} (${srcName(it)}, ${dayOf(it)})\n${linkOf(it)}`);
+function openDraft() {
+  lastFocus = document.activeElement;
+  const el = $("#detail");
+  el.classList.add("settings");
+  let n = Math.min(prefs.topN, 20), links = true;
+  const area = h("textarea", { class: "draft", rows: 18, "aria-label": "Summary text, editable" });
+  const fill = () => { area.value = writeSummary(visible().slice(0, n), links); };
+  const count = h("select", { onchange: (e) => { n = +e.target.value; fill(); } }, [5, 10, 20, 30].map((v) => h("option", { value: v, selected: v === n ? "" : null }, `${v} stories`)));
+  const lk = h("input", { type: "checkbox", checked: "", onchange: (e) => { links = e.target.checked; fill(); } });
+  const subject = () => area.value.split("\n")[0];
+  put(el,
+    h("div", { class: "detail-top" }, h("span", {}, "Written from the stories on screen"), h("button", { class: "icon-btn", "aria-label": "Close", onclick: closeDetail }, svg(ICON.close))),
+    h("h2", {}, "Summary"),
+    h("p", { class: "note" }, "Grouped by subject and ready to paste. Change the filters first to write about one market or country. You can edit the text before sending it."),
+    h("div", { class: "draft-opts" }, count, h("label", {}, lk, " Include links")),
+    area,
+    h("div", { class: "cta" },
+      h("button", { class: "btn", onclick: () => sendText("copy", "", area.value) }, "Copy"),
+      h("button", { class: "btn line", onclick: () => sendText("mail", subject(), area.value) }, "Email draft"),
+      h("button", { class: "btn line", onclick: () => sendText("wa", subject(), area.value) }, "WhatsApp")),
+    h("p", { class: "note" }, "Email draft opens your own mail program with the text; nothing is sent until you press send there. WhatsApp opens the chat picker."));
+  fill();
+  el.hidden = false; $("#scrim").hidden = false; el.scrollTop = 0; el.focus();
+}
+
 // ---------- export ----------
 const dayOf = (it) => new Date(it.date).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 async function copyBullets(items) {
   if (!items.length) return toast("Nothing to copy.");
   const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   const factLine = (it) => { const f = it.facts; if (!f) return ""; const own = (f.owners ?? []).map((o) => o.name + (o.stake ? ` ${o.stake}` : "")).join(", "); const bits = [f.capacity_mw ? `${f.capacity_mw.toLocaleString("en-GB")} MW` : "", f.status, [f.location, f.country].filter(Boolean).join(", "), own && `owners: ${own}`, f.operator && `operator: ${f.operator}`, f.commissioning && `start: ${f.commissioning}`].filter(Boolean); return bits.length ? ` Project (${f.project}): ${bits.join("; ")}.` : ""; };
-  const line = (it) => `${it.title}.${it.brief ? " " + it.brief : ""}${factLine(it)} (${it.source}, ${dayOf(it)})`;
+  const line = (it) => `${it.title}.${it.brief ? " " + it.brief : ""}${factLine(it)} (${srcName(it)}, ${dayOf(it)})`;
   const text = items.map((it) => `• ${line(it)}\n  ${linkOf(it)}`).join("\n");
-  const html = "<ul>" + items.map((it) => `<li><b>${esc(it.title)}.</b>${it.brief ? " " + esc(it.brief) : ""}${esc(factLine(it))} (<a href="${esc(linkOf(it))}">${esc(it.source)}</a>, ${dayOf(it)})</li>`).join("") + "</ul>";
+  const html = "<ul>" + items.map((it) => `<li><b>${esc(it.title)}.</b>${it.brief ? " " + esc(it.brief) : ""}${esc(factLine(it))} (<a href="${esc(linkOf(it))}">${esc(srcName(it))}</a>, ${dayOf(it)})</li>`).join("") + "</ul>";
   try {
     if (window.ClipboardItem) await navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob([html], { type: "text/html" }), "text/plain": new Blob([text], { type: "text/plain" }) })]);
     else await navigator.clipboard.writeText(text);
@@ -502,7 +576,7 @@ function downloadCsv(items) {
   if (!items.length) return toast("Nothing to download.");
   const cols = ["Date", "Headline", "Summary", "Source", "Link", "Market", "Topic", "Region", "Countries", "Companies", "Capacity (MW)", "Project", "Status", "Owners", "Operator", "Location", "Latitude", "Longitude", "Other outlets"];
   const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const rows = items.map((it) => { const f = it.facts ?? {}; return [it.date.slice(0, 16).replace("T", " "), it.title, it.brief, it.source, it.url, it.segment, it.topic, it.region, (it.countries ?? []).join("; "), (it.companies ?? []).join("; "), mwOf(it) || "", f.project, f.status, (f.owners ?? []).map((o) => o.name + (o.stake ? ` (${o.stake})` : "")).join("; "), f.operator, f.location ?? it.geo?.label, f.lat ?? it.geo?.lat, f.lon ?? it.geo?.lon, (it.sources ?? []).map((x) => x.n).join("; ")].map(q).join(","); });
+  const rows = items.map((it) => { const f = it.facts ?? {}; return [it.date.slice(0, 16).replace("T", " "), it.title, it.brief, srcName(it), it.url, it.segment, it.topic, it.region, (it.countries ?? []).join("; "), (it.companies ?? []).join("; "), mwOf(it) || "", f.project, f.status, (f.owners ?? []).map((o) => o.name + (o.stake ? ` (${o.stake})` : "")).join("; "), f.operator, f.location ?? it.geo?.label, f.lat ?? it.geo?.lat, f.lon ?? it.geo?.lon, (it.sources ?? []).map((x) => x.n).join("; ")].map(q).join(","); });
   const blob = new Blob(["\ufeff" + cols.map(q).join(",") + "\r\n" + rows.join("\r\n")], { type: "text/csv;charset=utf-8" });
   const a = h("a", { href: URL.createObjectURL(blob), download: `windbrief-${new Date().toISOString().slice(0, 10)}.csv` });
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
