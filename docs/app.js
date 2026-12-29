@@ -77,7 +77,7 @@ const DEFAULT_VIEWS = [
   { name: "Policy & auctions", f: { topic: ["Policy & regulation", "Auctions & tenders"] } },
   { name: "Europe wind", f: { segment: WIND, region: ["Europe"] } },
 ];
-const TAB_NAMES = [["brief", "Top stories"], ["latest", "Latest"], ["signals", "Signals"], ["policy", "Policy & law"], ["ministries", "Ministries"], ["grids", "Grids"], ["electrification", "Electrification"], ["auctions", "Auctions"], ["map", "Map"], ["saved", "Saved"]];
+const TAB_NAMES = [["brief", "Top stories"], ["latest", "Latest"], ["signals", "Signals"], ["policy", "Policy & law"], ["ministries", "Ministries"], ["grids", "Grids"], ["electrification", "Electrification"], ["auctions", "Auctions"], ["data", "Data"], ["map", "Map"], ["saved", "Saved"]];
 const POLICY = ["Policy & regulation", "Auctions & tenders", "Legal & permitting"];
 const hay = (it) => `${it.title} ${it.brief ?? ""}`;
 // Desks: tabs that each follow one subject across every market.
@@ -340,7 +340,9 @@ function renderList() {
   $("#bigmap").hidden = state.tab !== "map";
   const cur = document.querySelector('.tabs [aria-selected="true"]'), strip = cur?.parentElement;
   if (cur && strip.scrollWidth > strip.clientWidth) strip.scrollTo({ left: cur.offsetLeft - strip.clientWidth / 2 + cur.offsetWidth / 2, behavior: "smooth" });
-  document.documentElement.dataset.view = state.tab === "auctions" || state.tab === "signals" ? state.tab : "";
+  document.documentElement.dataset.view = ["auctions", "signals", "data"].includes(state.tab) ? state.tab : "";
+  { const dd = $("#dataDesk"); if (dd) dd.hidden = state.tab !== "data"; }
+  if (state.tab === "data") { $("#more").hidden = true; $("#list").replaceChildren(); return renderData(); }
   if (state.tab === "auctions") { $("#more").hidden = true; return renderAuctions(); }
   if (state.tab === "signals") { $("#more").hidden = true; return renderSignals(); }
   if (state.tab === "map") { $("#more").hidden = true; return renderBigMap(all); }
@@ -839,6 +841,16 @@ function renderAuctions() {
     rows.length ? h("div", { class: "a-scroll" }, h("table", { class: "a-table" },
       h("thead", {}, h("tr", {}, ...["Date", "Country", "Round", "Size", "Price", "Stage"].map((t) => h("th", {}, t)))),
       h("tbody", {}, rows.map(row)))) : h("div", { class: "empty" }, h("h3", {}, "No rounds match"), h("p", {}, "Clear the filters or the search to see every round on record."))));
+}
+
+// The Data tab lives in its own file and is only fetched when it is opened.
+async function renderData() {
+  try {
+    const m = await import("./stats.js");
+    if (state.tab !== "data") return;
+    await m.renderStats($("#dataDesk"), { store, toast, active: () => state.tab === "data", status: (t) => { if (state.tab === "data") $("#status").textContent = t; },
+      news: (c) => { state.tab = "latest"; state.range = 168; state.q = ""; state.f = { country: [c] }; state.limit = prefs.topN; render(); scrollTo(0, 0); } });
+  } catch { $("#status").textContent = "The figures could not be loaded. Check your connection and open the tab again."; }
 }
 
 async function openCountry(c) {

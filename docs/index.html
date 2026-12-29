@@ -15,6 +15,7 @@
 <link rel="preload" href="fonts/newsreader-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/instrument-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="stats.css">
 </head>
 <body>
 <a class="skip" href="#stories">Skip to stories</a>
@@ -87,6 +88,7 @@
         <button role="tab" data-tab="grids" aria-selected="false">Grids</button>
         <button role="tab" data-tab="electrification" aria-selected="false">Electrification</button>
         <button role="tab" data-tab="auctions" aria-selected="false">Auctions</button>
+        <button role="tab" data-tab="data" aria-selected="false">Data</button>
         <button role="tab" data-tab="map" aria-selected="false">Map</button>
         <button role="tab" data-tab="saved" aria-selected="false">Saved <span id="savedCount"></span></button>
       </div>
@@ -111,6 +113,7 @@
     </div>
     <p class="status" id="status" role="status"></p>
     <div class="bigmap" id="bigmap" hidden></div>
+    <div id="dataDesk" hidden></div>
     <ol class="list" id="list"></ol>
     <button class="btn more" id="more" hidden>Show more stories</button>
     <footer class="foot">

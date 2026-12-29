@@ -54,6 +54,15 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           WINDBRIEF_MODEL: ${{ vars.WINDBRIEF_MODEL }}
           WINDBRIEF_FACTS_PER_DAY: ${{ vars.WINDBRIEF_FACTS_PER_DAY }}
+      - name: Refresh the wind statistics
+        # Once a day: the script stops by itself when the published figures are recent.
+        run: |
+          url="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data/stats.json"
+          if curl -fsSL --retry 2 -o /tmp/stats.json "$url" && node -e 'if(!JSON.parse(require("fs").readFileSync("/tmp/stats.json","utf8")).countries.length)process.exit(1)' ; then
+            cp /tmp/stats.json docs/data/stats.json
+          fi
+          node scripts/stats.mjs
+        continue-on-error: true
       - name: Daily backup of the edition
         run: |
           last=$(git log -1 --format=%ct -- docs/data || echo 0)
