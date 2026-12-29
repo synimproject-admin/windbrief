@@ -96,6 +96,40 @@ const state = { tab: "brief", range: 24, q: "", f: {}, limit: prefs.topN };
 const expanded = new Set();
 let read = new Set(store.get("read", []));
 let saved = store.get("saved", {});
+// Followed subjects: a project, a company or any words. Everything new about each one gathers under Saved.
+let follows = store.get("follows", []);
+const followKey = (t) => t.trim().toLowerCase().replace(/\s+/g, " ");
+const isFollowed = (t) => follows.some((f) => followKey(f.t) === followKey(t));
+function toggleFollow(t) {
+  t = t.trim().replace(/\s+/g, " "); if (t.length < 2) return;
+  follows = isFollowed(t) ? follows.filter((f) => followKey(f.t) !== followKey(t)) : [{ t, at: Date.now(), seen: Date.now() }, ...follows].slice(0, 40);
+  store.set("follows", follows); toast(isFollowed(t) ? `Following ${t}. Find it under Saved.` : `No longer following ${t}`);
+}
+const followHay = (it) => `${it.title} ${it.brief ?? ""} ${it.facts?.project ?? ""} ${(it.companies ?? []).join(" ")} ${(it.countries ?? []).join(" ")}`.toLowerCase();
+function followHits(f) {
+  const ws = followKey(f.t).split(" ");
+  return data.items.filter((it) => { const hy = followHay(it); return ws.every((w) => hy.includes(w)); }).sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+}
+const followNew = () => (data.items?.length ? follows.reduce((n, f) => n + followHits(f).filter((it) => Date.parse(it.date) > (f.seen ?? f.at)).length, 0) : 0);
+function followBlock() {
+  const add = h("input", { type: "search", placeholder: "Follow a project, company or subject…", "aria-label": "Follow a project, company or subject", enterkeyhint: "done" });
+  const form = h("form", { class: "fw-add", onsubmit: (e) => { e.preventDefault(); if (add.value.trim().length > 1 && !isFollowed(add.value)) toggleFollow(add.value); renderList(); } }, add);
+  const blocks = follows.map((f) => {
+    const hits = followHits(f), since = f.seen ?? f.at, fresh = hits.filter((it) => Date.parse(it.date) > since).length, open = followBlock.open === followKey(f.t);
+    return h("section", { class: "fw" },
+      h("header", {},
+        h("h3", {}, f.t), fresh ? h("span", { class: "new-tag" }, `${fresh} new`) : null,
+        h("span", { class: "fw-n" }, hits.length ? `${hits.length} ${hits.length === 1 ? "story" : "stories"} this week` : "Nothing this week"),
+        h("button", { class: "link", onclick: () => { toggleFollow(f.t); renderList(); } }, "Unfollow")),
+      hits.length ? h("ol", {}, hits.slice(0, open ? 40 : 3).map((it) => h("li", { class: Date.parse(it.date) > since ? "is-new" : "" },
+        h("time", {}, ago(it.date)), h("a", { href: safeUrl(it.url), onclick: (e) => { e.preventDefault(); openDetail(it); } }, it.title), h("span", { class: "fw-src" }, srcName(it))))) : null,
+      hits.length > 3 ? h("button", { class: "link", onclick: () => { followBlock.open = open ? null : followKey(f.t); renderList(); } }, open ? "Show fewer" : `Show all ${hits.length}`) : null);
+  });
+  const seenAt = Date.now();
+  setTimeout(() => { for (const f of follows) f.seen = seenAt; store.set("follows", follows); }, 0);
+  return h("li", { class: "follows" }, h("div", { class: "fw-head" }, h("h2", {}, "Following"), form),
+    follows.length ? blocks : h("p", { class: "fw-none" }, "Follow a project or a company from any story, or type one here. Everything new about it gathers in this place."));
+}
 let views = store.get("views", DEFAULT_VIEWS);
 const lastVisit = store.get("lastVisit", 0);
 
@@ -218,7 +252,9 @@ function renderChrome() {
   for (const b of document.querySelectorAll(".range button")) b.setAttribute("aria-pressed", +b.dataset.range === state.range);
   $(".range").hidden = state.tab === "saved";
   const nSaved = Object.keys(saved).length;
-  $("#savedCount").textContent = nSaved ? nSaved : "";
+  const nFw = state.tab === "saved" ? 0 : followNew();
+  $("#savedCount").textContent = nFw ? `${nFw} new` : nSaved ? nSaved : "";
+  $("#savedCount").classList.toggle("hot", !!nFw);
   const n = activeCount();
   $("#activeCount").hidden = !n; $("#activeCount").textContent = n;
   $("#clear").hidden = !n;
@@ -346,14 +382,15 @@ function renderList() {
   if (state.tab === "auctions") { $("#more").hidden = true; return renderAuctions(); }
   if (state.tab === "signals") { $("#more").hidden = true; return renderSignals(); }
   if (state.tab === "map") { $("#more").hidden = true; return renderBigMap(all); }
+  const fwBlock = state.tab === "saved" && !activeCount() && !state.q ? followBlock() : null;
   if (!all.length) {
-    const empty = state.tab === "saved" && !activeCount()
+    const empty = fwBlock ? (follows.length ? null : h("li", { class: "empty" }, h("h3", {}, "Nothing saved yet"), h("p", {}, "Use the star on any story to keep it here. Saved stories stay on this device even after they leave the weekly feed."))) : state.tab === "saved" && !activeCount()
       ? h("li", { class: "empty" }, h("h3", {}, "Nothing saved yet"), h("p", {}, "Use the star on any story to keep it here. Saved stories stay on this device even after they leave the weekly feed."))
       : h("li", { class: "empty" }, h("h3", {}, "No stories match these filters"),
           h("p", {}, state.range < 168 && state.tab !== "saved" ? `Nothing in the last ${rangeTxt}. Widen the time range or drop a filter.` : "Try removing a filter or two."),
           state.range < 168 && state.tab !== "saved" ? h("button", { class: "btn", onclick: () => { state.range = 168; render(); } }, "Search the last 7 days") : h("button", { class: "btn", onclick: clearAll }, "Clear all filters"));
-    $("#list").replaceChildren(empty);
-  } else $("#list").replaceChildren(...[fresh.length ? h("li", { class: "newbar" }, h("span", {}, h("b", {}, String(fresh.length)), ` new ${fresh.length === 1 ? "story" : "stories"} since your last visit`),
+    $("#list").replaceChildren(...[fwBlock, empty].filter(Boolean));
+  } else $("#list").replaceChildren(...[fwBlock, fwBlock ? h("li", { class: "fw-sep" }, h("h2", {}, "Saved stories")) : null, fresh.length ? h("li", { class: "newbar" }, h("span", {}, h("b", {}, String(fresh.length)), ` new ${fresh.length === 1 ? "story" : "stories"} since your last visit`),
     h("button", { class: "link", onclick: () => { state.onlyNew = !state.onlyNew; state.limit = prefs.topN; renderList(); } }, state.onlyNew ? "Show everything" : "Show only the new ones")) : null,
     state.tab !== "saved" && prefs.glance ? glance(all) : null, ...shown.map(storyRow)].filter(Boolean));
   $("#more").hidden = all.length <= state.limit;
@@ -476,6 +513,8 @@ async function openDetail(it) {
           h("button", { onclick: () => shareOne("mail", it) }, h("b", {}, "Email draft")),
           h("button", { onclick: () => shareOne("wa", it) }, h("b", {}, "WhatsApp")))),
       h("button", { class: "btn ghost", onclick: () => { toggleSaved(it); openDetail(it); } }, saved[it.id] ? "Saved" : "Save")),
+    (() => { const subj = [...new Set([f?.project, ...(it.companies ?? [])].filter((x) => x && x.length > 1))].slice(0, 4);
+      return subj.length ? h("p", { class: "fw-pick" }, h("span", {}, "Follow"), subj.map((s) => { const b = h("button", { class: "chip", "aria-pressed": String(isFollowed(s)), title: "Gather everything new about this under Saved", onclick: () => { toggleFollow(s); b.setAttribute("aria-pressed", String(isFollowed(s))); } }, s); return b; })) : null; })(),
     mapBox,
     h("section", { class: "sec sec-sheet" },
       h("h3", {}, f ? "Project sheet" : "At a glance"),
