@@ -330,7 +330,7 @@ async function openDetail(it) {
     cap ? h("div", { class: "headline-fact" }, h("strong", {}, cap), h("span", {}, f?.capacity_mw ? "project capacity" : "mentioned in the headline")) : null,
     h("h3", {}, f ? "Project sheet" : "At a glance"),
     h("dl", { class: "facts" }, rows),
-    h("p", { class: "note" }, f ? (f.origin === "Wikipedia" ? "Project data looked up on Wikipedia; it may lag behind the news. Sources below." : "Project data researched on the web. Sources below.")
+    h("p", { class: "note" }, f ? (f.origin ? `Project data from ${f.origin}; it may lag behind the news. Sources below.` : "Project data researched on the web. Sources below.")
       : "No public project record was matched to this story yet."),
     mapBox,
     h("h3", {}, coverage.length > 1 ? `Coverage · ${coverage.length} outlets` : "Source"),
@@ -482,9 +482,10 @@ const dayOf = (it) => new Date(it.date).toLocaleDateString("en-GB", { day: "nume
 async function copyBullets(items) {
   if (!items.length) return toast("Nothing to copy.");
   const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-  const line = (it) => `${it.title}.${it.brief ? " " + it.brief : ""} (${it.source}, ${dayOf(it)})`;
+  const factLine = (it) => { const f = it.facts; if (!f) return ""; const own = (f.owners ?? []).map((o) => o.name + (o.stake ? ` ${o.stake}` : "")).join(", "); const bits = [f.capacity_mw ? `${f.capacity_mw.toLocaleString("en-GB")} MW` : "", f.status, [f.location, f.country].filter(Boolean).join(", "), own && `owners: ${own}`, f.operator && `operator: ${f.operator}`, f.commissioning && `start: ${f.commissioning}`].filter(Boolean); return bits.length ? ` Project (${f.project}): ${bits.join("; ")}.` : ""; };
+  const line = (it) => `${it.title}.${it.brief ? " " + it.brief : ""}${factLine(it)} (${it.source}, ${dayOf(it)})`;
   const text = items.map((it) => `• ${line(it)}\n  ${it.url}`).join("\n");
-  const html = "<ul>" + items.map((it) => `<li><b>${esc(it.title)}.</b>${it.brief ? " " + esc(it.brief) : ""} (<a href="${esc(safeUrl(it.url))}">${esc(it.source)}</a>, ${dayOf(it)})</li>`).join("") + "</ul>";
+  const html = "<ul>" + items.map((it) => `<li><b>${esc(it.title)}.</b>${it.brief ? " " + esc(it.brief) : ""}${esc(factLine(it))} (<a href="${esc(safeUrl(it.url))}">${esc(it.source)}</a>, ${dayOf(it)})</li>`).join("") + "</ul>";
   try {
     if (window.ClipboardItem) await navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob([html], { type: "text/html" }), "text/plain": new Blob([text], { type: "text/plain" }) })]);
     else await navigator.clipboard.writeText(text);

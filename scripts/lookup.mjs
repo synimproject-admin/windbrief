@@ -13,7 +13,7 @@ async function getJson(url) {
 const norm = (s) => s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter(Boolean);
 const GENERIC = new Set("wind farm farms offshore onshore project power station energy park windpark the of and phase i ii iii 1 2 3 a b c array floating".split(" "));
 
-const WORDY = /^(Wind|Offshore|Onshore|Floating|Power|Energy|Farm|Farms|Project|Projects|Solar|Renewable|Renewables|Capacity|New|First|Major|Massive|Giant|Green|Clean|Stake|Deal|Contract|Auction|Tender|Govt|Government|Shares?|Stocks?|Billion|Million|Record|Plans?|Wins?|Awards?|Approves?|Total|Year|Week|Phase)$/;
+const WORDY = /^(Wind|Offshore|Onshore|Floating|Power|Energy|Farm|Farms|Project|Projects|Solar|Renewable|Renewables|Capacity|GW|MW|New|First|Major|Massive|Giant|Green|Clean|Stake|Deal|Contract|Auction|Tender|Govt|Government|Shares?|Stocks?|Billion|Million|Record|Plans?|Wins?|Awards?|Approves?|Total|Year|Week|Phase)$/;
 // Likely project names: runs of capitalised words that are not generic industry terms.
 function nameCandidates(title) {
   const out = [];
@@ -23,18 +23,61 @@ function nameCandidates(title) {
   }
   return [...new Set(out)].slice(0, 3);
 }
-async function wikiMatch(title) {
+const WIKI = "https://en.wikipedia.org/w/api.php", GEM = "https://www.gem.wiki/w/api.php";
+async function wikiMatch(title, api = WIKI) {
   const head = new Set(norm(title));
+  let best = null, bestN = 0;
   for (const query of [title.slice(0, 200), ...nameCandidates(title).map((c) => `${c} wind farm`)]) {
-    const s = await getJson(`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&format=json&srlimit=4&srnamespace=0`);
+    const s = await getJson(`${api}?action=query&list=search&srsearch=${encodeURIComponent(query)}&format=json&srlimit=5&srnamespace=0`);
     for (const r of s.query?.search ?? []) {
       if (!/wind|offshore/i.test(r.title) || /^(list of|wind power in|offshore wind power|wind farm$|wind turbine)/i.test(r.title)) continue;
       const key = norm(r.title.replace(/\(.*?\)/g, "")).filter((t) => !GENERIC.has(t));
-      if (key.length && key.some((t) => t.length >= 4) && key.every((t) => head.has(t))) return r.title;
+      if (!key.length || !key.some((t) => t.length >= 4) || !key.every((t) => head.has(t))) continue;
+      // A one-word name must be distinctive, or everyday headline words pass for projects.
+      if (key.length === 1 && (key[0].length < 6 || COMMON.has(key[0]))) continue;
+      if (key.length > bestN) { best = r.title; bestN = key.length; }
     }
     await sleep(150);
   }
-  return null;
+  return best;
+}
+const COMMON = new Set("milestone record pioneer future vision horizon progress energy energia garden summit liberty freedom victory empire golden silver western eastern northern southern central capital national coastal atlantic pacific".split(" "));
+
+// Global Energy Monitor's wind tracker: one page per wind farm with status, capacity, owners and coordinates.
+const cell = (v) => v.replace(/<ref[^>]*\/>|<ref[\s\S]*?<\/ref>/g, "").replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, "$1").replace(/\[https?:\S+\s+([^\]]*)\]/g, "$1").replace(/'{2,}/g, "").replace(/\s+/g, " ").trim();
+const STATUS = { construction: "Under construction", operating: "Operational", "pre-construction": "Pre-construction", announced: "Announced", discovered: "Early development", shelved: "Shelved", cancelled: "Cancelled", retired: "Retired", mothballed: "Mothballed" };
+async function gemFacts(page) {
+  const j = await getJson(`${GEM}?action=parse&page=${encodeURIComponent(page)}&prop=wikitext&format=json&redirects=1`);
+  const w = j.parse?.wikitext?.["*"];
+  if (!w) return null;
+  const rows = [];
+  for (const t of w.matchAll(/\{\|[^\n]*wikitable[\s\S]*?\n\|\}/g)) {
+    const heads = [...t[0].matchAll(/^!\s*(.+)$/gm)].map((m) => cell(m[1]).replace(/\s*\(.*$/, "").toLowerCase());
+    for (const r of t[0].split(/\n\|-/).slice(1)) {
+      const cells = [...r.matchAll(/^\|(?!\})\s?(.*)$/gm)].map((m) => cell(m[1]));
+      if (cells.length) rows.push(Object.fromEntries(heads.map((hd, i) => [hd, cells[i] ?? ""])));
+    }
+  }
+  if (!rows.length) return null;
+  const all = (k) => [...new Set(rows.map((r) => r[k]).filter(Boolean))];
+  const mw = rows.reduce((a, r) => a + (parseFloat((r["nameplate capacity"] ?? "").replace(/,/g, "")) || 0), 0);
+  const co = all("coordinates")[0]?.match(/(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)\s*(?:\((\w+)\))?/);
+  const place = [...new Set((all("location")[0] ?? "").split(",").map((x) => x.trim()).filter(Boolean))];
+  const phases = rows.filter((r) => r["nameplate capacity"]).length;
+  const start = all("start year").filter((y) => /\d{4}/.test(y));
+  const title = j.parse.title;
+  return {
+    project: title.replace(/\bwind farm\b/, "Wind Farm"), capacity_mw: mw > 0 ? +mw.toFixed(1) : null,
+    technology: all("type").map((x) => x.replace(/ mount unknown/i, "")).join(", ") || null,
+    status: all("status").map((x) => STATUS[x.toLowerCase()] ?? x).join(" / ") || null,
+    country: place.at(-1) ?? null, location: place.slice(0, -1).join(", ") || null,
+    lat: co ? +co[1] : null, lon: co ? +co[2] : null, approx: co && co[3] && co[3] !== "exact" ? true : undefined,
+    owners: [...new Set(all("owner").flatMap((x) => x.split(/;\s*/)))].filter(Boolean).slice(0, 8).map((name) => { const m = name.match(/^(.*?)\s*\[([\d.]+%)\]$/); return m ? { name: m[1], stake: m[2] } : { name, stake: null }; }),
+    operator: all("operator").join(", ") || null, turbines: null, grid: null, offtake: null, auction_name: null, auction_date: null, auction_volume: null, price: null,
+    commissioning: start.join(", ") || null, investment: null, notes: phases > 1 ? `${phases} phases tracked.` : null,
+    sources: [{ title: `Global Energy Monitor: ${title}`, url: `https://www.gem.wiki/${encodeURIComponent(title.replace(/ /g, "_"))}` }],
+    origin: "Global Energy Monitor",
+  };
 }
 
 // Wikipedia's "Infobox power station" carries the technical sheet.
@@ -140,18 +183,25 @@ async function geocode(place, country, cache) {
 export async function lookupProjects(items, meta) {
   meta.geo ??= {};
   const cutoff = Date.now() - 72 * 36e5;
-  const todo = items.filter((it) => !it.lk && !it.hidden && it.facts == null && /wind/i.test(it.segment) && Date.parse(it.date) > cutoff)
+  const todo = items.filter((it) => it.lk !== 2 && !it.hidden && (it.facts == null || it.facts.origin) && /wind/i.test(it.segment) && Date.parse(it.date) > cutoff)
     .sort((a, b) => b.score - a.score);
   let wiki = 0, geo = 0, geoCalls = 0, tried = 0;
   for (const it of todo) {
     if (tried >= WIKI_PER_RUN) break;
     tried++;
     try {
-      const page = await wikiMatch(it.title);
-      if (page) {
-        const f = await wikiFacts(page);
-        if (f) { it.facts = f; wiki++; }
+      const gp = await wikiMatch(it.title, GEM);
+      const g = gp ? await gemFacts(gp).catch(() => null) : null;
+      const wp = await wikiMatch(it.title);
+      const w = wp ? await wikiFacts(wp).catch(() => null) : null;
+      if (g && w) {
+        for (const k of Object.keys(w)) if (g[k] == null || (Array.isArray(g[k]) && !g[k].length)) g[k] = w[k];
+        g.notes = w.notes ?? g.notes;
+        g.sources = [...g.sources, ...w.sources];
+        g.origin = "Global Energy Monitor and Wikipedia";
       }
+      it.facts = g ?? w ?? null;
+      if (!it.facts) delete it.facts; else wiki++;
       if (!it.facts && geoCalls < GEO_PER_RUN) {
         const place = placeIn(it);
         if (place) {
@@ -162,7 +212,7 @@ export async function lookupProjects(items, meta) {
           if (g) { it.geo = g; geo++; }
         }
       }
-      it.lk = 1;
+      it.lk = 2;
     } catch (e) {
       console.warn(`! lookup failed (${e.message}); will retry`);
       await sleep(1500);

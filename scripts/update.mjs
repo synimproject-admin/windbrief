@@ -9,6 +9,7 @@ import { SEGMENTS, TOPICS, REGIONS, COUNTRIES, COUNTRY_MATCHERS, COMPANY_MATCHER
 import { classifyWithAI } from "./ai.mjs";
 import { addFactSheets } from "./facts.mjs";
 import { lookupProjects } from "./lookup.mjs";
+import { enrich } from "./enrich.mjs";
 
 const ROOT = new URL("..", import.meta.url);
 const STORE = new URL("docs/data/store.json", ROOT);
@@ -228,7 +229,9 @@ async function main() {
   if (facts.enabled) console.log(`fact sheets added ${facts.done} (today ${store.meta.factsCount})`);
 
   const lk = await lookupProjects(items, store.meta);
-  console.log(`project lookups ${lk.tried}: ${lk.wiki} from Wikipedia, ${lk.geo} placed by region`);
+  console.log(`project lookups ${lk.tried}: ${lk.wiki} with a public record, ${lk.geo} placed by region`);
+  const en = await enrich(items);
+  console.log(`publisher links ${en.links}/${en.tried}, summaries ${en.briefs}`);
 
   // Normalise fields against the vocabulary.
   for (const it of items) {
@@ -243,7 +246,7 @@ async function main() {
   const clean = items.map(({ _t, ...it }) => it).sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
   await mkdir(new URL("docs/data/", ROOT), { recursive: true });
   await writeFile(STORE, JSON.stringify({ meta: store.meta, items: clean }));
-  const published = clean.filter((it) => !it.hidden).map(({ snippet, seen, cls, hidden, lk, ...it }) => it);
+  const published = clean.filter((it) => !it.hidden).map(({ snippet, seen, cls, hidden, lk, rs, ...it }) => it);
   await writeFile(OUT, JSON.stringify({ generated: new Date(now).toISOString(), mode, sourcesOk: ok, sourcesTotal: sources.length, items: published }));
   console.log(`published ${published.length} stories (${mode})`);
 }
