@@ -321,3 +321,8 @@ kbd { font: 500 0.6875rem var(--sans); border: 1px solid var(--rule); border-rad
 .copy-one:hover { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px; }
 .more-info { margin-left: 0; }
 .story .meta .push { margin-left: auto; display: inline-flex; gap: 1rem; }
+
+.story .meta .lang { color: var(--accent-ink); }
+.story .meta .lang::before { content: "·"; margin: 0 0.45rem; color: var(--ink-3); }
+.detail .orig { font-size: 0.8125rem; color: var(--ink-3); margin-top: 0.5rem; }
+.detail .lmap { margin-bottom: 0.25rem; }

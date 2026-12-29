@@ -37,6 +37,28 @@ export const SEARCHES = [
   ["site:bloomberg.com \"wind\" energy", 3],
 ].map(([q, days]) => ({ kind: "search", name: q, url: gn(q, days) }));
 
+// The same watch in the local press of the main wind markets. Headlines are translated to English.
+const local = (q, hl, gl, ceid) => `https://news.google.com/rss/search?q=${encodeURIComponent(`${q} when:2d`)}&hl=${hl}&gl=${gl}&ceid=${ceid}`;
+export const FOREIGN = [
+  ["es", "es", "ES", "ES:es", ['"eólica marina" OR "parque eólico" OR aerogeneradores', '"energía eólica" subasta OR ley OR decreto OR gobierno']],
+  ["es", "es-419", "MX", "MX:es-419", ['"energía eólica" OR "parque eólico"']],
+  ["pt", "pt-BR", "BR", "BR:pt-419", ['"energia eólica" OR "parque eólico" OR "eólica offshore"', '"eólica" leilão OR lei OR governo']],
+  ["fr", "fr", "FR", "FR:fr", ['"éolien en mer" OR "parc éolien" OR éoliennes', '"éolien" "appel d\'offres" OR loi OR gouvernement']],
+  ["de", "de", "DE", "DE:de", ['Windpark OR "Offshore-Wind" OR Windenergie', 'Windkraft Ausschreibung OR Gesetz OR Bundesnetzagentur']],
+  ["it", "it", "IT", "IT:it", ['"parco eolico" OR "eolico offshore" OR "energia eolica"']],
+  ["nl", "nl", "NL", "NL:nl", ['windpark OR "wind op zee" OR windenergie']],
+  ["da", "da", "DK", "DK:da", ['havvind OR vindmøllepark OR vindenergi']],
+  ["sv", "sv", "SE", "SE:sv", ['vindkraft OR vindkraftpark OR "havsbaserad vindkraft"']],
+  ["no", "no", "NO", "NO:no", ['havvind OR vindkraft OR vindpark']],
+  ["pl", "pl", "PL", "PL:pl", ['"farma wiatrowa" OR "morska energetyka wiatrowa" OR "energetyka wiatrowa"']],
+  ["tr", "tr", "TR", "TR:tr", ['"rüzgar enerjisi" OR "rüzgar santrali"']],
+  ["ja", "ja", "JP", "JP:ja", ['洋上風力 OR 風力発電']],
+  ["ko", "ko", "KR", "KR:ko", ['해상풍력 OR 풍력발전']],
+  ["zh-TW", "zh-TW", "TW", "TW:zh-Hant", ['離岸風電 OR 風力發電']],
+  ["zh-CN", "zh-CN", "CN", "CN:zh-Hans", ['海上风电 OR 风电项目 OR 风力发电']],
+  ["vi", "vi", "VN", "VN:vi", ['"điện gió" OR "điện gió ngoài khơi"']],
+].flatMap(([lang, hl, gl, ceid, qs]) => qs.map((q) => ({ kind: "search", name: `${gl}: ${q}`, url: local(q, hl, gl, ceid), lang, focus: "wind" })));
+
 // Direct feeds. `focus: "wind"` means every item is on topic; "broad" feeds get filtered by relevance.
 export const FEEDS = [
   { name: "Electrek", url: "https://electrek.co/guides/wind-power/feed/", focus: "wind" },

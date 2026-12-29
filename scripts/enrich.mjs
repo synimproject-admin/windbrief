@@ -1,7 +1,8 @@
 // Free enrichment: turns Google News redirect links into the publisher's own link and, where the
 // publisher allows it, picks up the short description the publisher wrote for link previews.
 const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36";
-const PER_RUN = 45;
+const PER_RUN = 60;
+import { translateText } from "./translate.mjs";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function realUrl(u) {
@@ -36,7 +37,7 @@ async function description(url) {
 export async function enrich(items) {
   const cutoff = Date.now() - 72 * 36e5;
   const todo = items.filter((it) => !it.hidden && (it.rs ?? 0) < 2 && it.url.includes("news.google.com") && Date.parse(it.date) > cutoff)
-    .sort((a, b) => b.score - a.score).slice(0, PER_RUN);
+    .sort((a, b) => (b.score + (b.lang ? 40 : 0)) - (a.score + (a.lang ? 40 : 0))).slice(0, PER_RUN);
   let links = 0, briefs = 0;
   const work = async (it) => {
     it.rs = (it.rs ?? 0) + 1;
@@ -45,7 +46,8 @@ export async function enrich(items) {
       if (!url) return;
       it.url = url; links++;
       if (!it.brief) {
-        const d = await description(url).catch(() => null);
+        let d = await description(url).catch(() => null);
+        if (d && it.lang) d = await translateText(d, it.lang).catch(() => null);
         if (d && d.toLowerCase() !== it.title.toLowerCase()) { it.brief = d; briefs++; }
       }
     } catch {}

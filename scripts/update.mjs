@@ -4,7 +4,8 @@ import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { XMLParser } from "fast-xml-parser";
-import { SEARCHES, FEEDS, TIER1, BLOCKED } from "./sources.mjs";
+import { SEARCHES, FEEDS, FOREIGN, TIER1, BLOCKED } from "./sources.mjs";
+import { translateTitles } from "./translate.mjs";
 import { SEGMENTS, TOPICS, REGIONS, COUNTRIES, COUNTRY_MATCHERS, COMPANY_MATCHERS, regionOf } from "./taxonomy.mjs";
 import { classifyWithAI } from "./ai.mjs";
 import { addFactSheets } from "./facts.mjs";
@@ -60,7 +61,7 @@ function parseFeed(body, src) {
       snippet = clip(stripHtml(it.description ?? it.summary ?? it["content:encoded"] ?? it.content ?? ""), 320);
     }
     const date = Date.parse(text(it.pubDate ?? it.published ?? it.updated ?? it["dc:date"]));
-    return { title, url: url.trim(), source, snippet, date, focus: src.focus ?? (src.name.startsWith("site:") ? "wind" : "search") };
+    return { title, url: url.trim(), source, snippet, date, ...(src.lang ? { lang: src.lang } : {}), focus: src.focus ?? (src.name.startsWith("site:") ? "wind" : "search") };
   });
 }
 
@@ -164,7 +165,7 @@ async function loadStore() {
 
 async function main() {
   const store = await loadStore();
-  const sources = [...SEARCHES, ...FEEDS];
+  const sources = [...SEARCHES, ...FEEDS, ...FOREIGN];
   let ok = 0;
   const raw = [];
   // Small concurrency so no single host sees a burst.
@@ -188,7 +189,9 @@ async function main() {
   for (const it of items) it._t = tokens(it.title);
   const seenUrls = new Set(items.flatMap((it) => [it.url, ...(it.sources ?? []).map((s) => s.u)]));
 
-  const fresh = raw.filter(relevant).sort((a, b) => a.date - b.date);
+  const tr = await translateTitles(raw.filter((a) => a.lang), store.meta);
+  console.log(`translated headlines ${tr.done}${tr.failed ? `, ${tr.failed} failed` : ""}`);
+  const fresh = raw.filter((a) => !a.lang || a.tr).filter(relevant).sort((a, b) => a.date - b.date);
   for (const a of fresh) a._t = tokens(a.title);
   buildIdf([...items.map((it) => it._t), ...fresh.map((a) => a._t)]);
   let added = 0;
@@ -202,18 +205,18 @@ async function main() {
       const names = new Set([hit.source, ...(hit.sources ?? []).map((s) => s.n)]);
       if (names.has(a.source)) continue;
       // Prefer a direct publisher link and a specialist outlet as the headline source.
-      const better = (isGN(hit.url) && !isGN(a.url)) || (!TIER1.test(hit.source) && TIER1.test(a.source) && isGN(hit.url) === isGN(a.url));
+      const better = !a.lang && (isGN(hit.url) && !isGN(a.url)) || (!TIER1.test(hit.source) && TIER1.test(a.source) && isGN(hit.url) === isGN(a.url));
       hit.sources ??= [];
       if (better) {
         hit.sources.unshift({ n: hit.source, u: hit.url });
         Object.assign(hit, { source: a.source, url: a.url, title: a.title, snippet: a.snippet || hit.snippet });
-      } else hit.sources.push({ n: a.source, u: a.url });
+      } else hit.sources.push({ n: a.source, u: a.url, ...(a.lang ? { l: a.lang } : {}) });
       hit.n = names.size + 1;
       hit.sources = hit.sources.slice(0, 8);
       if (!hit.snippet && a.snippet) hit.snippet = a.snippet;
       continue;
     }
-    items.push({ id: idOf(a.title), title: a.title, url: a.url, source: a.source, date: new Date(a.date).toISOString(), seen: new Date(now).toISOString(), snippet: a.snippet, n: 1, _t: t });
+    items.push({ id: idOf(a.title), title: a.title, url: a.url, source: a.source, date: new Date(a.date).toISOString(), seen: new Date(now).toISOString(), snippet: a.snippet, n: 1, ...(a.lang ? { lang: a.lang, orig: a.orig } : {}), _t: t });
     added++;
   }
 
