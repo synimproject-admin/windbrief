@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>WindBrief</title>
+<meta name="description" content="The day's most important wind energy news, ranked and filterable by market, country, company and topic.">
+<meta name="theme-color" content="#f5f3ec" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#12181b" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="WindBrief">
+<link rel="preload" href="fonts/newsreader-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/instrument-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<a class="skip" href="#stories">Skip to stories</a>
+
+<header class="masthead">
+  <div class="masthead-in">
+    <a class="brand" href="./" aria-label="WindBrief, home">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 15.2 14.6 3.5c2.6.9 3.9 3.6 3 7.2z"/><path d="M16.7 16.4 27.5 21c-2.1 1.8-5.1 1.6-7.7-1z"/><path d="M15.3 16.4 5.9 23.5c-.5-2.7 1.2-5.2 4.7-6.2z"/><path d="M16 18.5V29"/></g><circle cx="16" cy="16" r="1.9" fill="currentColor"/></svg>
+      <span>WindBrief</span>
+    </a>
+    <p class="edition" id="edition" aria-live="polite"></p>
+    <div class="masthead-actions">
+      <button class="btn ghost filters-toggle" id="filtersToggle" aria-controls="filters" aria-expanded="false">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M6 10h8M8.5 15h3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        Filters <span class="count-pill" id="activeCount" hidden></span>
+      </button>
+      <button class="btn ghost" id="refresh" title="Check for new stories">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 10a6 6 0 1 1-1.8-4.3M16 3.5v3h-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span class="label">Refresh</span>
+      </button>
+      <button class="btn ghost" id="install" hidden>Install app</button>
+    </div>
+  </div>
+</header>
+
+<div class="shell">
+  <aside class="filters" id="filters" aria-label="Filters">
+    <div class="filters-head">
+      <h2>Filters</h2>
+      <button class="link" id="clear" hidden>Clear all</button>
+      <button class="btn ghost close-filters" id="closeFilters" aria-label="Close filters">Done</button>
+    </div>
+
+    <label class="search">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m13.5 13.5 3.5 3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      <span class="vh">Search stories</span>
+      <input id="q" type="search" placeholder="Search headlines, companies…" autocomplete="off">
+      <kbd>/</kbd>
+    </label>
+
+    <section class="views" aria-labelledby="viewsH">
+      <h3 id="viewsH">My views</h3>
+      <div class="chips" id="views"></div>
+      <form class="save-view" id="saveView" hidden>
+        <input id="viewName" maxlength="28" placeholder="Name this view" aria-label="Name for this view" required>
+        <button class="btn small">Save</button>
+      </form>
+      <button class="link" id="saveViewBtn" hidden>Save current filters as a view</button>
+    </section>
+
+    <div id="facets"></div>
+  </aside>
+
+  <main class="main" id="stories">
+    <div class="toolbar">
+      <div class="tabs" role="tablist" aria-label="Story list">
+        <button role="tab" data-tab="brief" aria-selected="true">Top stories</button>
+        <button role="tab" data-tab="latest" aria-selected="false">Latest</button>
+        <button role="tab" data-tab="saved" aria-selected="false">Saved <span id="savedCount"></span></button>
+      </div>
+      <div class="range" role="group" aria-label="Time range">
+        <button data-range="24" aria-pressed="true">24 h</button>
+        <button data-range="48" aria-pressed="false">48 h</button>
+        <button data-range="168" aria-pressed="false">7 days</button>
+      </div>
+    </div>
+    <div class="applied" id="applied"></div>
+    <p class="status" id="status" role="status"></p>
+    <ol class="list" id="list"></ol>
+    <button class="btn more" id="more" hidden>Show more stories</button>
+    <footer class="foot">
+      <p id="footInfo"></p>
+      <p>Headlines link to the original publishers. Briefs and tags are generated automatically and can be wrong; check the source before relying on a figure.</p>
+    </footer>
+  </main>
+</div>
+
+<div class="scrim" id="scrim" hidden></div>
+<aside class="detail" id="detail" aria-label="Story details" tabindex="-1" hidden></aside>
+
+<script src="app.js" type="module"></script>
+</body>
+</html>
