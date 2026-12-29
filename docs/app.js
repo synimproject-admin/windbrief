@@ -304,6 +304,8 @@ function renderList() {
   $("#bigmap").hidden = state.tab !== "map";
   const cur = document.querySelector('.tabs [aria-selected="true"]'), strip = cur?.parentElement;
   if (cur && strip.scrollWidth > strip.clientWidth) strip.scrollTo({ left: cur.offsetLeft - strip.clientWidth / 2 + cur.offsetWidth / 2, behavior: "smooth" });
+  document.documentElement.dataset.view = state.tab === "auctions" ? "auctions" : "";
+  if (state.tab === "auctions") { $("#more").hidden = true; return renderAuctions(); }
   if (state.tab === "map") { $("#more").hidden = true; return renderBigMap(all); }
   if (!all.length) {
     const empty = state.tab === "saved" && !activeCount()
@@ -679,6 +681,39 @@ function openDraft() {
 }
 
 // ---------- country brief ----------
+// ---------- auctions ----------
+const A_STAGES = [["Open", "Open now"], ["Result", "Results"], ["Planned", "Planned"], ["Halted", "Halted"], ["Rules", "Rule changes"], ["News", "Other news"]];
+const aState = { stage: "", wind: false };
+function renderAuctions() {
+  const q = state.q.toLowerCase(), pickC = state.f.country ?? [], pickR = state.f.region ?? [];
+  const all = (data.auctions ?? []).filter((a) =>
+    (!aState.wind || /wind/i.test(a.tech)) &&
+    (!q || `${a.title} ${a.countries.join(" ")} ${a.source}`.toLowerCase().includes(q)) &&
+    (!pickC.length || a.countries.some((c) => pickC.includes(c))) && (!pickR.length || pickR.includes(a.region)));
+  const rows = all.filter((a) => !aState.stage || a.stage === aState.stage);
+  const count = (k) => all.filter((a) => a.stage === k).length;
+  const gw = all.filter((a) => a.stage === "Result" && a.mw).reduce((n, a) => n + a.mw, 0), open = all.filter((a) => a.stage === "Open" && a.mw).reduce((n, a) => n + a.mw, 0);
+  $("#status").textContent = `${all.length} auction and tender ${all.length === 1 ? "round" : "rounds"} on record, newest first. Read from the news: sizes and prices are as reported.`;
+  const chip = (k, label, n) => h("button", { class: "chip", "aria-pressed": String(aState.stage === k), onclick: () => { aState.stage = aState.stage === k ? "" : k; renderAuctions(); } }, label, n !== undefined ? h("span", { class: "n" }, String(n)) : null);
+  const byItem = new Map(data.items.map((it) => [it.id, it]));
+  const place = (a) => a.countries.length ? a.countries.map((c) => h("button", { class: "a-country", onclick: () => openCountry(c) }, isFav(c) ? "★ " : "", c)) : h("span", { class: "muted" }, a.region && a.region !== "Global" ? a.region : "International");
+  const row = (a) => { const it = byItem.get(a.id); return h("tr", { class: "st-" + a.stage.toLowerCase() },
+    h("td", { class: "a-when" }, new Date(a.date).toLocaleDateString("en-GB", { day: "numeric", month: "short" })),
+    h("td", { class: "a-place" }, place(a)),
+    h("td", { class: "a-what" }, h("a", { href: safeUrl(a.url), target: "_blank", rel: "noopener", onclick: (e) => { if (it && !(e.metaKey || e.ctrlKey)) { e.preventDefault(); openDetail(it); } } }, a.title), h("span", { class: "a-src" }, `${a.source}${a.n ? ` +${a.n - 1}` : ""} · ${a.tech}`)),
+    h("td", { class: "a-size" }, a.mw ? fmtCap(a.mw) : ""),
+    h("td", { class: "a-price" }, a.price ?? ""),
+    h("td", {}, h("span", { class: "a-stage" }, (A_STAGES.find(([k]) => k === a.stage) ?? [0, a.stage])[1]))); };
+  $("#list").replaceChildren(h("li", { class: "auctions" },
+    h("div", { class: "glance a-glance" }, h("div", { class: "figs" },
+      ...[[String(count("Open")), "open now"], [String(count("Result")), "results"], [String(count("Halted")), "halted"], [String(new Set(all.flatMap((x) => x.countries)).size), "countries"]].map(([v, l]) => h("div", {}, h("strong", {}, v), h("span", {}, l))))),
+    h("div", { class: "a-chips" }, chip("", "All", all.length), ...A_STAGES.filter(([k]) => count(k)).map(([k, label]) => chip(k, label, count(k))),
+      h("button", { class: "chip a-wind", "aria-pressed": String(aState.wind), onclick: () => { aState.wind = !aState.wind; renderAuctions(); } }, "Wind only")),
+    rows.length ? h("div", { class: "a-scroll" }, h("table", { class: "a-table" },
+      h("thead", {}, h("tr", {}, ...["Date", "Country", "Round", "Size", "Price", "Stage"].map((t) => h("th", {}, t)))),
+      h("tbody", {}, rows.map(row)))) : h("div", { class: "empty" }, h("h3", {}, "No rounds match"), h("p", {}, "Clear the filters or the search to see every round on record."))));
+}
+
 async function openCountry(c) {
   lastFocus = document.activeElement;
   const el = $("#detail");
@@ -941,7 +976,7 @@ function openSettings() {
       sel("density", "Spacing", [["comfortable", "Comfortable"], ["compact", "Compact, more stories per screen"]]),
       sw("briefs", "Show summaries", "The one-line brief under each headline.")),
     group("What is on screen", "Switch off what you do not use. Top stories always stays.",
-      h("div", { class: "set wide" }, h("div", { class: "lab" }, "Tabs to show"), h("div", { class: "checks" }, [["latest", "Latest"], ["policy", "Policy & law"], ["ministries", "Ministries"], ["grids", "Grids"], ["electrification", "Electrification"], ["map", "Map"], ["saved", "Saved"]].map(([k, t]) => { const b = h("button", { class: "chip", "aria-pressed": String(!prefs.hideTabs.includes(k)), onclick: () => { const on = prefs.hideTabs.includes(k); save("hideTabs", on ? prefs.hideTabs.filter((x) => x !== k) : [...prefs.hideTabs, k]); b.setAttribute("aria-pressed", String(on)); if (!on && state.tab === k) { state.tab = "brief"; render(); } } }, t); return b; }))),
+      h("div", { class: "set wide" }, h("div", { class: "lab" }, "Tabs to show"), h("div", { class: "checks" }, [["latest", "Latest"], ["policy", "Policy & law"], ["ministries", "Ministries"], ["grids", "Grids"], ["electrification", "Electrification"], ["auctions", "Auctions"], ["map", "Map"], ["saved", "Saved"]].map(([k, t]) => { const b = h("button", { class: "chip", "aria-pressed": String(!prefs.hideTabs.includes(k)), onclick: () => { const on = prefs.hideTabs.includes(k); save("hideTabs", on ? prefs.hideTabs.filter((x) => x !== k) : [...prefs.hideTabs, k]); b.setAttribute("aria-pressed", String(on)); if (!on && state.tab === k) { state.tab = "brief"; render(); } } }, t); return b; }))),
       sw("glance", "Figures at the top", "Stories, countries and megawatts for what is on screen."),
       sw("where", "Country above each headline"),
       sw("thumbs", "Pictures in the list"),

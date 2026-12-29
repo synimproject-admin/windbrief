@@ -9,6 +9,7 @@ import { translateTitles, translateText } from "./translate.mjs";
 import { SEGMENTS, TOPICS, REGIONS, COUNTRIES, COUNTRY_MATCHERS, COMPANY_MATCHERS, regionOf } from "./taxonomy.mjs";
 import { classifyWithAI, groupWithAI } from "./ai.mjs";
 import { embedTitles, cosine } from "./embed.mjs";
+import { updateLedger } from "./auctions.mjs";
 import { addFactSheets } from "./facts.mjs";
 const TLD_COUNTRY = { uk: "United Kingdom", ie: "Ireland", de: "Germany", fr: "France", es: "Spain", it: "Italy", nl: "Netherlands", be: "Belgium", dk: "Denmark", se: "Sweden", no: "Norway", fi: "Finland", pl: "Poland", pt: "Portugal", gr: "Greece", tr: "Turkey", au: "Australia", nz: "New Zealand", in: "India", jp: "Japan", kr: "South Korea", cn: "China", tw: "Taiwan", vn: "Vietnam", ph: "Philippines", br: "Brazil", mx: "Mexico", ar: "Argentina", cl: "Chile", za: "South Africa", ca: "Canada", eus: "Spain", cat: "Spain", gal: "Spain", co: "Colombia", pe: "Peru", uy: "Uruguay", ng: "Nigeria", gh: "Ghana", ke: "Kenya", eg: "Egypt", ma: "Morocco", hk: "China", my: "Malaysia", sg: "Singapore", id: "Indonesia", th: "Thailand", pk: "Pakistan", bd: "Bangladesh", lk: "Sri Lanka", ae: "United Arab Emirates", sa: "Saudi Arabia", il: "Israel", ch: "Switzerland", at: "Austria", cz: "Czech Republic", hu: "Hungary", ro: "Romania", bg: "Bulgaria", hr: "Croatia", rs: "Serbia", ua: "Ukraine", ee: "Estonia", lv: "Latvia", lt: "Lithuania", sk: "Slovakia", ru: "Russia" };
 const LANG_COUNTRY = { ja: "Japan", ko: "South Korea", vi: "Vietnam", pl: "Poland", tr: "Turkey", da: "Denmark", sv: "Sweden", no: "Norway", it: "Italy", nl: "Netherlands", de: "Germany", fr: "France", "zh-CN": "China", "zh-TW": "Taiwan", fi: "Finland", el: "Greece", ro: "Romania", cs: "Czech Republic", hu: "Hungary", uk: "Ukraine", id: "Indonesia", th: "Thailand", hi: "India" };
@@ -337,11 +338,15 @@ async function main() {
   // Round-ups, opinion and promotional pieces rank below news.
   const SOFT = /\b(top \d+|\d+ (stories|things|ways|reasons|trends)|year in review|review of 20\d\d|recap|round-?up|wrap|commentary|opinion|editorial|explainer|podcast|webinar|interview|awards?|infographics?|what to (know|watch|expect)|here'?s (why|what|how))\b|\?$/i;
 
+  store.meta.auctions ??= {};
+  const auctions = updateLedger(store.meta.auctions, items, now);
+  console.log(`auction ledger: ${auctions.length} rounds on record`);
+
   const clean = items.map(({ _t, _d, _f, _c, _k, _v, ...it }) => it).sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
   await mkdir(new URL("docs/data/", ROOT), { recursive: true });
   await writeFile(STORE, JSON.stringify({ meta: store.meta, items: clean }));
   const published = clean.filter((it) => !it.hidden).map(({ snippet, seen, cls, hidden, lk, rs, im, ft, dup, gp, ...it }) => ({ ...it, score: Math.max(0, it.score - (SOFT.test(it.title) ? 14 : 0)) }));
-  await writeFile(OUT, JSON.stringify({ generated: new Date(now).toISOString(), mode, sourcesOk: ok, sourcesTotal: sources.length, items: published }));
+  await writeFile(OUT, JSON.stringify({ generated: new Date(now).toISOString(), mode, sourcesOk: ok, sourcesTotal: sources.length, items: published, auctions }));
   console.log(`published ${published.length} stories (${mode})`);
 }
 

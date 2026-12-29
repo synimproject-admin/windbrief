@@ -629,3 +629,39 @@ kbd { font: 500 0.6875rem var(--sans); border: 1px solid var(--rule); border-rad
 .toast.fresh[hidden] { display: none; }
 .toast.fresh i { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: currentColor; }
 .toast.fresh button { font: inherit; font-weight: 700; color: inherit; background: none; border: 0; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; padding: 0; }
+
+/* Auctions ledger */
+:root[data-view="auctions"] .range, :root[data-view="auctions"] #exports { display: none; }
+.list > .auctions { display: block; border: 0; padding: 0; }
+.a-glance { margin-bottom: 1rem; }
+.a-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.9rem; }
+.a-chips .chip .n { margin-left: 0.4rem; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.a-chips .a-wind { margin-left: auto; }
+.a-scroll { overflow-x: auto; }
+.a-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+.a-table th { text-align: left; font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); padding: 0.5rem 0.75rem 0.5rem 0; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+.a-table td { padding: 0.7rem 0.75rem 0.7rem 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.a-when { white-space: nowrap; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.a-place { white-space: nowrap; }
+.a-country { font: inherit; font-weight: 600; color: var(--ink); background: none; border: 0; padding: 0; cursor: pointer; display: block; text-align: left; }
+.a-country:hover { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px; }
+.a-what { min-width: 16rem; }
+.a-what a { color: var(--ink); font-weight: 500; text-decoration: none; display: block; line-height: 1.35; }
+.a-what a:hover { color: var(--accent-ink); }
+.a-src { display: block; margin-top: 0.2rem; font-size: 0.75rem; color: var(--ink-3); }
+.a-size, .a-price { white-space: nowrap; font-weight: 600; font-variant-numeric: tabular-nums; }
+.a-stage { display: inline-block; white-space: nowrap; font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; padding: 0.15rem 0.5rem; border-radius: 99px; background: var(--accent-wash); color: var(--accent-ink); }
+.st-open .a-stage { background: var(--fresh-wash); color: var(--fresh); }
+.st-halted .a-stage { background: oklch(0.62 0.19 25 / 0.13); color: oklch(0.58 0.19 25); }
+.st-planned .a-stage, .st-rules .a-stage, .st-news .a-stage { background: color-mix(in oklch, var(--ink) 8%, transparent); color: var(--ink-2); }
+.muted { color: var(--ink-3); }
+@media (max-width: 60rem) {
+  .a-table thead { display: none; }
+  .a-table tr { display: grid; grid-template-columns: 1fr auto; gap: 0.15rem 0.75rem; padding: 0.8rem 0; border-bottom: 1px solid var(--rule); }
+  .a-table td { border: 0; padding: 0; }
+  .a-when { grid-column: 2; grid-row: 1; text-align: right; }
+  .a-place { grid-column: 1; grid-row: 1; }
+  .a-what { grid-column: 1 / -1; min-width: 0; }
+  .a-size:empty, .a-price:empty { display: none; }
+  .a-chips .a-wind { margin-left: 0; }
+}
