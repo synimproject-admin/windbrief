@@ -85,8 +85,40 @@ export const COUNTRIES = {
   "Ethiopia": C("Middle East & Africa"),
 };
 
+// More of the world, so that almost no story is left without a country.
+const MORE = {
+  "Europe": ["Switzerland", "Czech Republic|Czechia|Czech", "Hungary|Hungarian", "Slovakia|Slovak", "Slovenia", "Albania", "North Macedonia", "Montenegro", "Bosnia and Herzegovina|Bosnia", "Kosovo", "Moldova", "Iceland", "Luxembourg", "Cyprus", "Malta", "Armenia|Armenian", "Azerbaijan|Azerbaijani|Baku", "Russia|Russian|Moscow", "Belarus"],
+  "Asia-Pacific": ["Mongolia", "Kyrgyzstan|Kyrgyz|Karakol", "Tajikistan", "Nepal", "Bhutan", "Myanmar", "Cambodia", "Laos", "Papua New Guinea", "Fiji"],
+  "Latin America": ["Ecuador", "Bolivia", "Paraguay", "Venezuela", "Costa Rica", "Panama", "Guatemala", "Honduras", "Dominican Republic", "Cuba|Cuban", "Jamaica", "Curaçao|Curacao", "Puerto Rico"],
+  "Middle East & Africa": ["Nigeria|Nigerian|Nasarawa|Lagos|Abuja|TCN|NISO|LCCI", "Ghana|Ghanaian|Kassena-Nankana", "Tanzania", "Uganda", "Mozambique", "Zambia", "Zimbabwe", "Angola", "Senegal", "Ivory Coast|Côte d'Ivoire", "Cameroon", "Tunisia", "Algeria", "Libya", "Mauritania", "Israel|Israeli", "Iraq|Iraqi", "Iran|Iranian|Tehran", "Qatar", "Kuwait", "Bahrain", "Lebanon", "South Sudan", "Rwanda", "Botswana", "Madagascar"],
+};
+for (const [region, list] of Object.entries(MORE)) for (const row of list) { const [name, ...alts] = row.split("|"); COUNTRIES[name] ??= C(region, ...alts); }
+// Regions, cities, agencies and currencies that give the country away when it is not named.
+const HINTS = {
+  "India": ["Indian", "Mercomindia", "ET Government", "Uttar Pradesh", "Odisha", "Maharashtra", "Karnataka", "Gujarat", "Tamil Nadu", "Rajasthan", "Andhra Pradesh", "Telangana", "Kerala", "Madhya Pradesh", "Chandigarh", "Jammu", "Ladakh", "Bihar", "Assam", "Haryana", "Port Blair", "Delhi", "Mumbai", "crore", "Suzlon", "Inox", "₹", "CERC", "MERC", "MNRE", "NTPC"],
+  "Vietnam": ["Vietnamese", "Dien Bien", "Dong Nai", "Lang Son", "Quang Ninh", "Dak Lak", "Ca Mau", "Hanoi", "Ho Chi Minh", "VND", "EVN"],
+  "United States": ["American", "Texas", "California", "Arkansas", "Illinois", "New York", "New Jersey", "Massachusetts", "Virginia", "Florida", "Ohio", "Pennsylvania", "Michigan", "Iowa", "Oklahoma", "Kansas", "Colorado", "Arizona", "Nevada", "Oregon", "Wyoming", "Montana", "Minnesota", "Wisconsin", "Indiana", "Louisiana", "Alabama", "Maine", "Maryland", "Hawaii", "Alaska", "Wall Street", "White House", "Detroit", "Washington", "Trump", "PJM", "FERC", "ERCOT", "CAISO"],
+  "Australia": ["Australian", "Queensland", "New South Wales", "Tasmania", "Western Australia", "South Australia", "AEMO", "ASX"],
+  "Spain": ["Spanish", "Burgos", "Pontevedra", "Xunta", "Galicia", "Vitoria", "Gipuzkoa", "Navarra", "Navarre", "Navarroa", "Ceuta", "Endesa", "Andalusia", "Catalonia", "Aragon", "Basque", "Asturias", "Castilla"],
+  "United Kingdom": ["Leith", "Shetland", "Moray", "Rosebank", "Orkney", "Aberdeen", "Humber", "Teesside", "Cornwall", "£"],
+  "China": ["Chinese", "Zhejiang", "Shandong", "Fujian", "Guangdong", "Jiangsu", "Hainan", "Xinjiang", "Hong Kong", "yuan", "RMB"],
+  "Brazil": ["Brazilian", "Bahia", "Suape", "Petrobras", "Ceará", "Pernambuco", "CadÚnico"],
+  "Mexico": ["Mexican", "CFE"],
+  "Philippines": ["Philippine", "Filipino", "Capiz", "Luzon", "Visayas", "Mindanao", "Aboitiz", "PetroWind", "TransCo", "PNOC", "Manila", "Bilyonaryo"],
+  "United Arab Emirates": ["Masdar", "DEWA"],
+  "Japan": ["Japanese", "Ibaraki", "Hokkaido", "Akita", "Tokyo"],
+  "South Korea": ["Korean", "SK hynix", "Jeonnam", "Ulsan", "KRW"],
+  "Malaysia": ["Malaysian", "Sarawak", "Sabah"],
+  "Colombia": ["Colombian", "Barranquilla", "Magdalena", "La Guajira"],
+  "Norway": ["Eidsiva"], "South Africa": ["South African", "Eskom", "City Power"], "Greece": ["Greek", "Metlen"],
+  "Ireland": ["Irish", "ElectroRoute", "EirGrid"], "Argentina": ["Argentine", "Buenos Aires", "Patagonia"],
+  "Netherlands": ["South Holland", "TenneT"], "Taiwan": ["Taiwanese", "Taipower"], "Indonesia": ["Indonesian"], "Poland": ["Polish"],
+  "Canada": ["Canadian", "Alberta", "Ontario", "Quebec", "Nova Scotia"], "Germany": ["Bavaria"],
+};
+for (const [name, alts] of Object.entries(HINTS)) if (COUNTRIES[name]) COUNTRIES[name].alts.push(...alts.filter((a) => !COUNTRIES[name].alts.includes(a)));
+
 // Short all-caps aliases must match case-sensitively to avoid "us" / "eu" noise.
-const CASE_SENSITIVE = new Set(["UK", "US", "USA", "EU", "UAE", "NSW", "SECI", "BOEM"]);
+const CASE_SENSITIVE = new Set(["UK", "US", "USA", "EU", "UAE", "NSW", "SECI", "BOEM", "CERC", "MERC", "MNRE", "NTPC", "VND", "EVN", "PJM", "FERC", "ERCOT", "CAISO", "AEMO", "ASX", "RMB", "CFE", "PNOC", "DEWA", "KRW", "TCN", "NISO", "LCCI", "Trump", "Inox", "Maine"]);
 
 const esc = (s) => s.replace(/[.*+?^${}()|[\]]/g, "\\$&");
 export const COUNTRY_MATCHERS = Object.entries(COUNTRIES).map(([name, { region, alts }]) => {

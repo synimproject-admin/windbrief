@@ -595,3 +595,21 @@ kbd { font: 500 0.6875rem var(--sans); border: 1px solid var(--rule); border-rad
 .newbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1rem; padding: 0.7rem 0.9rem; margin-top: 0.6rem; border-radius: 8px; background: color-mix(in oklch, var(--accent) 12%, var(--paper)); font-size: 0.875rem; color: var(--ink); }
 .newbar b { font-weight: 600; }
 .newbar .link { margin-left: auto; }
+
+/* Live status */
+.live { display: inline-flex; align-items: center; gap: 0.45rem; font-weight: 600; color: var(--ink); }
+.live i { position: relative; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: oklch(0.72 0.17 150); }
+.live.ok i::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: inherit; animation: livepulse 2.2s ease-out infinite; }
+.live.late i { background: oklch(0.78 0.15 80); } .live.off i { background: oklch(0.62 0.19 25); }
+@keyframes livepulse { from { transform: scale(1); opacity: 0.6; } to { transform: scale(2.8); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .live.ok i::after { animation: none; } }
+@media (max-width: 60rem) {
+  .masthead-in { flex-wrap: wrap; gap: 0.1rem 0.4rem; }
+  .masthead-actions { gap: 0; } .masthead-actions .btn { padding-inline: 0.55rem; }
+  .masthead-actions { margin-left: auto; }
+  .edition { display: block; order: 5; flex-basis: 100%; margin: 0; padding: 0; border: 0; font-size: 0.75rem; }
+  .edition .day { display: none; }
+}
+
+.upd-now { display: none; }
+@media (max-width: 60rem) { .edition { display: flex; align-items: center; flex-wrap: wrap; } .upd-now { display: inline; margin-left: auto; font-size: 0.75rem; min-height: 1.75rem; } }

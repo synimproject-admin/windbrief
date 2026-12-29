@@ -223,7 +223,7 @@ function toggleFav(c) {
   const { _wc, _wco, _ms, _mw, ...clean } = prefs; store.set("prefs", clean); applyPrefs(); render();
   toast(on ? `${c} removed from your favourites.` : `${c} added to your favourites. Its stories now rank higher.`);
 }
-const placeOf = (it) => ((it.countries ?? []).length ? it.countries.slice(0, 3).join(" · ") : it.region && it.region !== "Global" ? it.region : "Global");
+const placeOf = (it) => ((it.countries ?? []).length ? it.countries.slice(0, 3).join(" · ") : it.region && it.region !== "Global" ? it.region : "International");
 const kicker = (it) => h("p", { class: "where" }, (it.countries ?? []).length
   ? it.countries.slice(0, 3).flatMap((c, j) => [j ? " · " : null, h("button", { title: `Open the ${c} brief`, onclick: () => openCountry(c) }, isFav(c) ? "★ " : null, c)])
   : placeOf(it), (it.countries ?? []).length > 3 ? ` +${it.countries.length - 3}` : null);
@@ -330,10 +330,14 @@ function glance(all) {
     h("div", { class: "rows" }, favs().length ? h("p", {}, h("span", { class: "gl" }, "Favourites"), favs().flatMap((c, j) => [j ? ", " : null, h("button", { onclick: () => openCountry(c) }, `★ ${c}`), h("i", {}, ` ${all.filter((it) => (it.countries ?? []).some((x) => x.toLowerCase() === c.toLowerCase())).length}`)])) : null, row("Most active", places, "country"), row("Mostly about", topics, "topic"), row("In the news", firms, "company")));
 }
 
+let offline = false;
 function renderEdition() {
   if (!data.generated) return;
   const day = new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
-  $("#edition").replaceChildren(h("b", {}, day), ` · updated ${ago(data.generated)} ago`);
+  const mins = (Date.now() - Date.parse(data.generated)) / 6e4;
+  const [cls, label] = offline ? ["off", "Offline"] : mins < 60 ? ["ok", "Up to date"] : ["late", "Update overdue"];
+  $("#edition").replaceChildren(h("span", { class: `live ${cls}`, title: offline ? "No connection: showing the last edition downloaded." : "Sources are re-read every 15 minutes. This page checks for a new edition on its own." }, h("i", { "aria-hidden": "true" }), label),
+    h("span", { class: "upd" }, ` · updated ${ago(data.generated)} ago`), h("span", { class: "day" }, " · ", h("b", {}, day)), h("button", { class: "link upd-now", onclick: () => load(true) }, "Update now"));
   $("#footInfo").textContent = `${data.items.length} stories from the last 7 days, gathered from ${data.sourcesTotal ?? "many"} feeds and searches and refreshed around the clock. ${data.mode === "ai" ? "Ranked, tagged and summarised by an AI editor." : "Ranked and tagged automatically by keyword."}`;
 }
 
@@ -549,13 +553,16 @@ async function load(manual) {
     if (!res.ok) throw new Error(res.status);
     const next = await res.json();
     const changed = next.generated !== data.generated;
-    data = next;
+    const had = new Set(data.items.map((it) => it.id)), added = had.size ? next.items.filter((it) => !had.has(it.id)).length : 0;
+    data = next; offline = false;
+    if (manual) toast(changed ? (added ? `Updated: ${added} new ${added === 1 ? "story" : "stories"}.` : "Updated to the latest edition.") : (Date.now() - Date.parse(next.generated) < 36e5 ? `Up to date. Last edition ${ago(next.generated)} ago; sources are re-read every 15 minutes.` : `No newer edition yet. The last one is from ${ago(next.generated)} ago.`));
     // A publisher's own tagline is not a summary of the story.
     for (const it of data.items) if (it.brief && (it.brief.toLowerCase().startsWith((it.source ?? "\u0000").toLowerCase()) || /^[^.]{3,50} is (the|a|an) (only|leading|premier|world|global|independent|largest)/i.test(it.brief))) delete it.brief;
     renderEdition();
     if (changed) render();
     else if (manual) $("#status").textContent = "You're up to date. " + $("#status").textContent;
   } catch {
+    offline = true; renderEdition();
     if (!data.generated) {
       $("#list").replaceChildren(h("li", { class: "empty" }, h("h3", {}, "Couldn't load today's stories"), h("p", {}, "Check your connection and try again."), h("button", { class: "btn", onclick: () => load(true) }, "Try again")));
     } else if (manual) $("#status").textContent = "Offline: showing the last edition downloaded.";

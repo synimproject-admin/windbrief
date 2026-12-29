@@ -9,7 +9,7 @@ import { translateTitles, translateText } from "./translate.mjs";
 import { SEGMENTS, TOPICS, REGIONS, COUNTRIES, COUNTRY_MATCHERS, COMPANY_MATCHERS, regionOf } from "./taxonomy.mjs";
 import { classifyWithAI } from "./ai.mjs";
 import { addFactSheets } from "./facts.mjs";
-const TLD_COUNTRY = { uk: "United Kingdom", ie: "Ireland", de: "Germany", fr: "France", es: "Spain", it: "Italy", nl: "Netherlands", be: "Belgium", dk: "Denmark", se: "Sweden", no: "Norway", fi: "Finland", pl: "Poland", pt: "Portugal", gr: "Greece", tr: "Turkey", au: "Australia", nz: "New Zealand", in: "India", jp: "Japan", kr: "South Korea", cn: "China", tw: "Taiwan", vn: "Vietnam", ph: "Philippines", br: "Brazil", mx: "Mexico", ar: "Argentina", cl: "Chile", za: "South Africa", ca: "Canada" };
+const TLD_COUNTRY = { uk: "United Kingdom", ie: "Ireland", de: "Germany", fr: "France", es: "Spain", it: "Italy", nl: "Netherlands", be: "Belgium", dk: "Denmark", se: "Sweden", no: "Norway", fi: "Finland", pl: "Poland", pt: "Portugal", gr: "Greece", tr: "Turkey", au: "Australia", nz: "New Zealand", in: "India", jp: "Japan", kr: "South Korea", cn: "China", tw: "Taiwan", vn: "Vietnam", ph: "Philippines", br: "Brazil", mx: "Mexico", ar: "Argentina", cl: "Chile", za: "South Africa", ca: "Canada", eus: "Spain", cat: "Spain", gal: "Spain", co: "Colombia", pe: "Peru", uy: "Uruguay", ng: "Nigeria", gh: "Ghana", ke: "Kenya", eg: "Egypt", ma: "Morocco", hk: "China", my: "Malaysia", sg: "Singapore", id: "Indonesia", th: "Thailand", pk: "Pakistan", bd: "Bangladesh", lk: "Sri Lanka", ae: "United Arab Emirates", sa: "Saudi Arabia", il: "Israel", ch: "Switzerland", at: "Austria", cz: "Czech Republic", hu: "Hungary", ro: "Romania", bg: "Bulgaria", hr: "Croatia", rs: "Serbia", ua: "Ukraine", ee: "Estonia", lv: "Latvia", lt: "Lithuania", sk: "Slovakia", ru: "Russia" };
 const LANG_COUNTRY = { ja: "Japan", ko: "South Korea", vi: "Vietnam", pl: "Poland", tr: "Turkey", da: "Denmark", sv: "Sweden", no: "Norway", it: "Italy", nl: "Netherlands", de: "Germany", fr: "France", "zh-CN": "China", "zh-TW": "Taiwan" };
 import { lookupProjects } from "./lookup.mjs";
 import { enrich } from "./enrich.mjs";
@@ -73,11 +73,13 @@ const WINDY = /\b(wind|turbines?|windfarms?|nacelle|monopile|blade)\b/i;
 const WEATHER = /\b(wind (advisory|warning|chill|gusts?|speeds?|damage|storm)|high winds?|strong winds?|gusty|tornado|hurricane|typhoon|cyclone|wildfire|blizzard|forecast: |second wind|wind down|winds down|wind up|winds up)\b/i;
 const JUNK = /\b(stocks?:|stocks? (rally|rallies|surge|soar|jump|to (buy|watch))|stock (price|falls|rises|jumps|slides)|shares? (gain|rall(y|ies)|rise|fall|jump|slide|surge|drop|climb|soar)s?|price target|buy rating|market (size|report|outlook) (to|20\d\d)|CAGR|research report|horoscope|crossword|wordle)\b/i;
 
+const CORE = /wind|turbine|solar|photovolt|renewabl|energy|power|electri|grid|transmission|hydrogen|batter|storage|offshore|nuclear|auction|tender|tariff|utilit|megawatt|gigawatt|\b[MG]Wh?\b|\bPPA\b|decarbon|climate|emission|net.zero|carbon|coal|\bLNG\b|pipeline|interconnect|substation|heat pump|\bEVs?\b/i;
 function relevant(a) {
   const t = `${a.title} ${a.snippet}`;
   if (a.title.length < 25 || !/^https?:\/\//.test(a.url)) return false;
   if (BLOCKED.test(a.source) || JUNK.test(a.title)) return false;
   if (!Number.isFinite(a.date) || a.date > now + 36e5 || a.date < now - KEEP_DAYS * DAY) return false;
+  if (!CORE.test(`${a.title} ${a.snippet ?? ""}`)) return false;
   if (a.focus === "wind") return true;
   if (!ENERGY.test(t)) return false;
   if (WEATHER.test(a.title) && !/\b(turbine|wind farm|offshore wind|wind power|wind energy)\b/i.test(t)) return false;
@@ -253,13 +255,15 @@ async function main() {
 
   // Normalise fields against the vocabulary.
   for (const it of items) {
+    // Off-topic items that slipped in through a broad search.
+    if (!CORE.test(`${it.title} ${it.brief ?? ""}`)) it.hidden = true;
     if (!SEGMENTS.includes(it.segment)) it.segment = "Renewables (general)";
     if (!TOPICS.includes(it.topic)) it.topic = "Other";
     it.countries = [...new Set((it.countries ?? []).filter((c) => COUNTRIES[c]))].slice(0, 5);
     // No country in the headline: fall back to the project record, the summary,
     // the outlet's national web address, then the language it was written in.
     if (!it.countries.length) {
-      const text = `${it.brief ?? ""} ${it.facts?.country ?? ""} ${it.facts?.location ?? ""} ${it.geo?.label ?? ""}`;
+      const text = `${it.title} ${it.source ?? ""} ${it.brief ?? ""} ${it.facts?.country ?? ""} ${it.facts?.location ?? ""} ${it.geo?.label ?? ""}`;
       const found = COUNTRY_MATCHERS.filter((m) => m.ci.test(text) || m.cs?.test(text)).map((m) => m.name).filter((c) => c !== "European Union").slice(0, 2);
       let host = ""; try { host = new URL(it.url).hostname; } catch {}
       const byTld = TLD_COUNTRY[host.split(".").pop()], byLang = LANG_COUNTRY[it.lang];
