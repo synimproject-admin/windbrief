@@ -17,11 +17,31 @@ const svg = (d, extra = "") => {
   t.innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"${extra}/></svg>`;
   return t.content.firstChild;
 };
-const ICON = { star: "M10 2.8l2.2 4.6 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5L2.8 8.1l5-.7z", arrow: "M4 10h12M11 5l5 5-5 5", close: "M5 5l10 10M15 5L5 15" };
+const ICON = { mail: "M3 5.5h14v9H3zM3.5 6l6.5 5 6.5-5", star: "M10 2.8l2.2 4.6 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5L2.8 8.1l5-.7z", arrow: "M4 10h12M11 5l5 5-5 5", close: "M5 5l10 10M15 5L5 15" };
 const store = {
   get: (k, d) => { try { return JSON.parse(localStorage.getItem("wb." + k)) ?? d; } catch { return d; } },
   set: (k, v) => { try { localStorage.setItem("wb." + k, JSON.stringify(v)); } catch {} },
 };
+const PREF_DEFAULTS = {
+  theme: "system", size: "normal", density: "comfortable", briefs: true,
+  startTab: "brief", startRange: 24, startWith: "last", topN: 30, refreshMin: 10,
+  hideMarkets: [], watchCountries: "", watchCompanies: "", mutedSources: "", mutedWords: "", minScore: 0,
+  newTab: true, hideRead: false,
+  mailTo: "", mailCc: "", mailSubject: "Wind briefing, {date}", mailGreeting: "Hi,\n\nToday's main wind stories:", mailSignoff: "Best regards,", mailBriefs: true, mailGroup: false, mailSource: true, mailCount: 10,
+};
+let prefs = { ...PREF_DEFAULTS, ...store.get("prefs", {}) };
+const listOf = (str) => String(str ?? "").split(/[,;\n]/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+function applyPrefs() {
+  const r = document.documentElement;
+  prefs.theme === "system" ? delete r.dataset.theme : (r.dataset.theme = prefs.theme);
+  prefs.size === "normal" ? delete r.dataset.size : (r.dataset.size = prefs.size);
+  r.dataset.density = prefs.density; r.dataset.briefs = prefs.briefs ? "on" : "off";
+  prefs._wc = listOf(prefs.watchCountries); prefs._wco = listOf(prefs.watchCompanies);
+  prefs._ms = listOf(prefs.mutedSources); prefs._mw = listOf(prefs.mutedWords);
+}
+const onWatch = (it) => (it.countries ?? []).some((c) => prefs._wc.includes(c.toLowerCase())) || (it.companies ?? []).some((c) => prefs._wco.includes(c.toLowerCase())) || (prefs._wco.length && prefs._wco.some((w) => it.title.toLowerCase().includes(w)));
+const allowed = (it) => !prefs.hideMarkets.includes(it.segment) && it.score >= prefs.minScore && !prefs._ms.includes(it.source.toLowerCase()) && !prefs._mw.some((w) => it.title.toLowerCase().includes(w));
+const picked = new Map();
 const safeUrl = (u) => (/^https?:\/\//i.test(u ?? "") ? u : "#");
 
 const WIND = ["Offshore wind", "Floating wind", "Onshore wind", "Wind (general)"];
@@ -42,7 +62,8 @@ const SEG_DOT = { "Offshore wind": "s-off", "Floating wind": "s-flo", "Onshore w
 
 let data = { items: [], generated: null, mode: "keywords" };
 let world = null;
-const state = { tab: "brief", range: 24, q: "", f: {}, limit: 30 };
+applyPrefs();
+const state = { tab: "brief", range: 24, q: "", f: {}, limit: prefs.topN };
 const expanded = new Set();
 let read = new Set(store.get("read", []));
 let saved = store.get("saved", {});
@@ -76,9 +97,9 @@ const activeCount = () => FACETS.reduce((n, { key }) => n + (state.f[key]?.lengt
 
 // ---------- filtering ----------
 const ageH = (it) => (Date.now() - Date.parse(it.date)) / 36e5;
-const eff = (it) => it.score + Math.min(12, 3 * ((it.n ?? 1) - 1)) - Math.min(ageH(it), 72) * 0.25;
+const eff = (it) => it.score + Math.min(12, 3 * ((it.n ?? 1) - 1)) - Math.min(ageH(it), 72) * 0.25 + (onWatch(it) ? 18 : 0);
 function matches(it, skip) {
-  if (state.tab !== "saved" && ageH(it) > state.range) return false;
+  if (state.tab !== "saved" && (ageH(it) > state.range || (prefs.hideRead && read.has(it.id)))) return false;
   if (state.q) {
     const hay = `${it.title} ${it.brief ?? ""} ${it.source} ${(it.companies ?? []).join(" ")} ${(it.countries ?? []).join(" ")}`.toLowerCase();
     if (!state.q.toLowerCase().split(/\s+/).every((w) => hay.includes(w))) return false;
@@ -90,7 +111,7 @@ function matches(it, skip) {
   }
   return true;
 }
-const pool = () => (state.tab === "saved" ? Object.values(saved) : data.items);
+const pool = () => (state.tab === "saved" ? Object.values(saved) : data.items.filter(allowed));
 function visible() {
   const list = pool().filter((it) => matches(it));
   if (state.tab === "brief") list.sort((a, b) => eff(b) - eff(a));
@@ -118,12 +139,12 @@ function toggle(key, value) {
   const cur = new Set(state.f[key] ?? []);
   cur.has(value) ? cur.delete(value) : cur.add(value);
   state.f[key] = [...cur];
-  state.limit = 30;
+  state.limit = prefs.topN;
   render();
 }
 function setOnly(key, value) {
   state.f[key] = [value];
-  state.limit = 30;
+  state.limit = prefs.topN;
   closeDetail();
   render();
   window.scrollTo({ top: 0, behavior: "smooth" });
@@ -163,7 +184,7 @@ function renderChrome() {
   // Saved views
   const hasF = FACETS.some(({ key }) => state.f[key]?.length);
   $("#views").replaceChildren(...views.map((v, i) =>
-    h("button", { class: "chip", "aria-pressed": String(sameF(v.f, state.f)), onclick: () => { state.f = sameF(v.f, state.f) ? {} : structuredClone(v.f); state.limit = 30; render(); } },
+    h("button", { class: "chip", "aria-pressed": String(sameF(v.f, state.f)), onclick: () => { state.f = sameF(v.f, state.f) ? {} : structuredClone(v.f); state.limit = prefs.topN; render(); } },
       v.name,
       h("span", { class: "x", role: "button", "aria-label": `Delete view ${v.name}`, title: "Delete view", onclick: (e) => { e.stopPropagation(); views.splice(i, 1); store.set("views", views); render(); } }, "×"))));
   $("#saveViewBtn").hidden = !hasF || views.some((v) => sameF(v.f, state.f)) || !$("#saveView").hidden;
@@ -207,12 +228,12 @@ function storyRow(it, i) {
     it.topic !== "Other" ? h("button", { class: "tag", onclick: () => setOnly("topic", it.topic) }, it.topic) : null,
   ].filter(Boolean);
   const isNew = lastVisit && Date.parse(it.date) > lastVisit && !read.has(it.id);
-  return h("li", { class: `story${lead ? " lead" : ""}${read.has(it.id) ? " read" : ""}`, id: "s-" + it.id },
+  return h("li", { class: `story${lead ? " lead" : ""}${read.has(it.id) ? " read" : ""}${onWatch(it) ? " watch" : ""}`, id: "s-" + it.id },
     h("div", {},
       h("div", { class: "rank", "aria-hidden": "true" }, state.tab === "brief" ? i + 1 : ""),
       state.tab !== "brief" ? h("div", { class: "when" }, ago(it.date)) : null),
     h("div", {},
-      h("h3", {}, h("a", { href: safeUrl(it.url), target: "_blank", rel: "noopener", onclick: () => markRead(it), onauxclick: () => markRead(it) }, it.title)),
+      h("h3", {}, h("a", { href: safeUrl(it.url), target: prefs.newTab ? "_blank" : null, rel: "noopener", onclick: () => markRead(it), onauxclick: () => markRead(it) }, it.title)),
       it.brief ? h("p", { class: "brief" }, it.brief) : null,
       h("div", { class: "meta" },
         h("span", { class: "src" }, it.source),
@@ -222,6 +243,7 @@ function storyRow(it, i) {
         h("span", { class: "sep" }), ...tags.flatMap((t, j) => (j ? [h("span", { class: "sep" }), t] : [t])),
         h("button", { class: "more-info", onclick: () => openDetail(it) }, "More info", svg(ICON.arrow)))),
     h("div", { class: "acts" },
+      h("button", { class: "icon-btn" + (picked.has(it.id) ? " picked" : ""), "aria-pressed": String(picked.has(it.id)), "aria-label": picked.has(it.id) ? "Remove from email" : "Add to email", title: picked.has(it.id) ? "Remove from email" : "Add to email", onclick: () => { picked.has(it.id) ? picked.delete(it.id) : picked.set(it.id, it); renderList(); renderTray(); } }, svg(ICON.mail)),
       h("button", { class: "icon-btn", "aria-pressed": String(!!saved[it.id]), "aria-label": saved[it.id] ? "Remove from saved" : "Save story", title: saved[it.id] ? "Remove from saved" : "Save story", onclick: () => toggleSaved(it) }, svg(ICON.star))));
 }
 
@@ -260,6 +282,7 @@ function closeDetail() {
 }
 async function openDetail(it) {
   lastFocus = document.activeElement;
+  $("#detail").classList.remove("settings");
   const f = it.facts;
   const cap = capacity(it);
   const filterBtn = (key, v) => h("button", { onclick: () => setOnly(key, v), title: `Show only ${v}` }, v);
@@ -296,6 +319,7 @@ async function openDetail(it) {
     it.brief ? h("p", { class: "brief" }, it.brief) : null,
     h("div", { class: "cta" },
       h("a", { class: "btn", href: safeUrl(it.url), target: "_blank", rel: "noopener", onclick: () => markRead(it) }, "Read the article", svg(ICON.arrow)),
+      h("button", { class: "btn line", onclick: () => openEmail([it]) }, "Email this"),
       h("button", { class: "btn ghost", onclick: () => { toggleSaved(it); openDetail(it); } }, saved[it.id] ? "Saved" : "Save")),
     cap ? h("div", { class: "headline-fact" }, h("strong", {}, cap), h("span", {}, f?.capacity_mw ? "project capacity" : "mentioned in the headline")) : null,
     h("h3", {}, f ? "Project sheet" : "At a glance"),
@@ -338,7 +362,9 @@ async function openDetail(it) {
 }
 
 // ---------- data ----------
+let lastLoad = 0;
 async function load(manual) {
+  lastLoad = Date.now();
   const btn = $("#refresh");
   btn.classList.add("spin");
   try {
@@ -358,16 +384,18 @@ async function load(manual) {
     setTimeout(() => btn.classList.remove("spin"), 400);
   }
 }
-function clearAll() { state.f = {}; state.q = ""; state.limit = 30; render(); }
+function clearAll() { state.f = {}; state.q = ""; state.limit = prefs.topN; render(); }
 
 // ---------- wiring ----------
-decodeState(location.hash.slice(1) || store.get("state", ""));
-for (const b of document.querySelectorAll(".tabs button")) b.addEventListener("click", () => { state.tab = b.dataset.tab; state.limit = 30; render(); });
-for (const b of document.querySelectorAll(".range button")) b.addEventListener("click", () => { state.range = +b.dataset.range; state.limit = 30; render(); });
+if (location.hash.length > 1) decodeState(location.hash.slice(1));
+else if (prefs.startWith === "last") decodeState(store.get("state", ""));
+else { state.tab = prefs.startTab; state.range = prefs.startRange; const v = views.find((x) => x.name === prefs.startWith); if (v) state.f = structuredClone(v.f); }
+for (const b of document.querySelectorAll(".tabs button")) b.addEventListener("click", () => { state.tab = b.dataset.tab; state.limit = prefs.topN; render(); });
+for (const b of document.querySelectorAll(".range button")) b.addEventListener("click", () => { state.range = +b.dataset.range; state.limit = prefs.topN; render(); });
 let qTimer;
-$("#q").addEventListener("input", (e) => { clearTimeout(qTimer); qTimer = setTimeout(() => { state.q = e.target.value.trim(); state.limit = 30; render(); }, 140); });
+$("#q").addEventListener("input", (e) => { clearTimeout(qTimer); qTimer = setTimeout(() => { state.q = e.target.value.trim(); state.limit = prefs.topN; render(); }, 140); });
 $("#clear").addEventListener("click", clearAll);
-$("#more").addEventListener("click", () => { state.limit += 30; renderList(); });
+$("#more").addEventListener("click", () => { state.limit += prefs.topN; renderList(); });
 $("#refresh").addEventListener("click", () => load(true));
 $("#scrim").addEventListener("click", closeDetail);
 $("#saveViewBtn").addEventListener("click", () => { $("#saveView").hidden = false; $("#saveViewBtn").hidden = true; $("#viewName").focus(); });
@@ -394,8 +422,132 @@ window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); inst
 $("#install").addEventListener("click", async () => { await installEvt?.prompt(); $("#install").hidden = true; });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 
+$("#settingsBtn").addEventListener("click", openSettings);
+$("#emailTop").addEventListener("click", () => openEmail(visible().slice(0, prefs.mailCount)));
 render();
 load().then(() => store.set("lastVisit", Date.now()));
-setInterval(() => { if (!document.hidden) load(); }, 10 * 6e4);
+setInterval(() => { if (!document.hidden && prefs.refreshMin && Date.now() - lastLoad >= prefs.refreshMin * 6e4 - 5e3) load(); }, 6e4);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && data.generated && Date.now() - Date.parse(data.generated) > 20 * 6e4) load(); });
 setInterval(renderEdition, 6e4);
+
+// ---------- toast ----------
+let toastTimer;
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), 2600); }
+
+// ---------- email ----------
+function buildEmail(items) {
+  const date = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+  const subject = prefs.mailSubject.replaceAll("{date}", date).replaceAll("{count}", items.length);
+  const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const groups = prefs.mailGroup ? [...Map.groupBy(items, (it) => it.segment)] : [["", items]];
+  let text = prefs.mailGreeting.trim() + "\n\n", html = `<p>${esc(prefs.mailGreeting.trim()).replace(/\n/g, "<br>")}</p>`, n = 0;
+  for (const [name, list] of groups) {
+    if (name) { text += name.toUpperCase() + "\n\n"; html += `<p><b>${esc(name)}</b></p>`; }
+    html += `<ol start="${n + 1}">`;
+    for (const it of list) {
+      n++;
+      const src = prefs.mailSource ? ` (${it.source})` : "";
+      const brief = prefs.mailBriefs && it.brief ? it.brief : "";
+      text += `${n}. ${it.title}${src}\n${brief ? "   " + brief + "\n" : ""}   ${it.url}\n\n`;
+      html += `<li><a href="${esc(safeUrl(it.url))}">${esc(it.title)}</a>${esc(src)}${brief ? `<br>${esc(brief)}` : ""}</li>`;
+    }
+    html += "</ol>";
+  }
+  text += prefs.mailSignoff.trim(); html += `<p>${esc(prefs.mailSignoff.trim()).replace(/\n/g, "<br>")}</p>`;
+  return { subject, text, html };
+}
+async function copyEmail(mail) {
+  try {
+    if (window.ClipboardItem) await navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob([mail.html], { type: "text/html" }), "text/plain": new Blob([mail.text], { type: "text/plain" }) })]);
+    else await navigator.clipboard.writeText(mail.text);
+    return true;
+  } catch { try { await navigator.clipboard.writeText(mail.text); return true; } catch { return false; } }
+}
+function openEmail(items) {
+  if (!items.length) return toast("No stories to email. Pick some with the envelope icon.");
+  lastFocus = document.activeElement;
+  const mail = buildEmail(items);
+  const el = $("#detail");
+  el.classList.add("settings");
+  put(el,
+    h("div", { class: "detail-top" }, h("span", {}, `${items.length} ${items.length === 1 ? "story" : "stories"}`), h("button", { class: "icon-btn", "aria-label": "Close", onclick: closeDetail }, svg(ICON.close))),
+    h("h2", {}, "Email brief"),
+    h("p", { class: "brief" }, "Copy keeps the headlines as clickable links when you paste into Outlook, Gmail or Apple Mail."),
+    h("div", { class: "cta" },
+      h("button", { class: "btn", onclick: async () => toast((await copyEmail(mail)) ? "Email copied. Paste it into a new message." : "Couldn't copy. Select the text below instead.") }, "Copy email"),
+      h("button", { class: "btn line", onclick: async () => {
+        const head = `mailto:${encodeURIComponent(prefs.mailTo)}?${prefs.mailCc ? `cc=${encodeURIComponent(prefs.mailCc)}&` : ""}subject=${encodeURIComponent(mail.subject)}`;
+        const full = `${head}&body=${encodeURIComponent(mail.text)}`;
+        if (full.length < 1900) location.href = full;
+        else { await copyEmail(mail); location.href = head; toast("Email app opened. The text is copied: paste it into the message."); }
+      } }, "Open in email app"),
+      h("button", { class: "btn ghost", onclick: openSettings }, "Email settings")),
+    h("h3", {}, "Subject"), h("div", { class: "preview" }, mail.subject),
+    h("h3", {}, "Message"), h("div", { class: "preview", style: "max-height:none" }, mail.text));
+  el.hidden = false; $("#scrim").hidden = false; el.scrollTop = 0; el.focus();
+}
+function renderTray() {
+  const t = $("#tray");
+  t.hidden = !picked.size;
+  if (!picked.size) return;
+  put(t, h("b", {}, `${picked.size} selected`),
+    h("button", { class: "btn small", onclick: () => openEmail([...picked.values()]) }, "Prepare email"),
+    h("button", { class: "btn small ghost", onclick: () => { picked.clear(); renderList(); renderTray(); } }, "Clear"));
+}
+
+// ---------- settings ----------
+function openSettings() {
+  lastFocus = document.activeElement;
+  const el = $("#detail");
+  el.classList.add("settings");
+  const save = (k, v) => { prefs[k] = v; const { _wc, _wco, _ms, _mw, ...clean } = prefs; store.set("prefs", clean); applyPrefs(); state.limit = prefs.topN; render(); };
+  const sel = (k, label, opts, hint) => h("div", { class: "set" }, h("label", { for: "p-" + k }, label, hint ? h("small", {}, hint) : null),
+    h("select", { id: "p-" + k, onchange: (e) => save(k, typeof PREF_DEFAULTS[k] === "number" ? +e.target.value : e.target.value) }, opts.map(([v, t]) => h("option", { value: v, selected: String(prefs[k]) === String(v) }, t))));
+  const sw = (k, label, hint) => { const b = h("button", { class: "switch", role: "switch", "aria-checked": String(!!prefs[k]), "aria-label": label, onclick: () => { save(k, !prefs[k]); b.setAttribute("aria-checked", String(prefs[k])); } }); return h("div", { class: "set" }, h("div", { class: "lab" }, label, hint ? h("small", {}, hint) : null), b); };
+  const txt = (k, label, hint, ph, area) => h("div", { class: "set wide" }, h("label", { for: "p-" + k }, label, hint ? h("small", {}, hint) : null),
+    area ? h("textarea", { id: "p-" + k, placeholder: ph, onchange: (e) => save(k, e.target.value) }, prefs[k]) : h("input", { id: "p-" + k, type: "text", value: prefs[k], placeholder: ph, onchange: (e) => save(k, e.target.value) }));
+  const group = (title, hint, ...rows) => h("section", { class: "set-group" }, h("h3", {}, title), hint ? h("p", {}, hint) : null, rows);
+  const markets = FACETS[0].order;
+  put(el,
+    h("div", { class: "detail-top" }, h("span", {}, "Saved on this device"), h("button", { class: "icon-btn", "aria-label": "Close settings", onclick: closeDetail }, svg(ICON.close))),
+    h("h2", {}, "Settings"),
+    group("Appearance", null,
+      sel("theme", "Theme", [["system", "Match my device"], ["light", "Light"], ["dark", "Dark"]]),
+      sel("size", "Text size", [["compact", "Small"], ["normal", "Standard"], ["large", "Large"]]),
+      sel("density", "Spacing", [["comfortable", "Comfortable"], ["compact", "Compact, more stories per screen"]]),
+      sw("briefs", "Show summaries", "The one-line brief under each headline.")),
+    group("Your briefing", "What you see when you open WindBrief.",
+      sel("startWith", "Open with", [["last", "Where I left off"], ["clean", "Everything, no filters"], ...views.map((v) => [v.name, `My view: ${v.name}`])]),
+      sel("startTab", "First list", [["brief", "Top stories"], ["latest", "Latest"]], "Used when not opening where you left off."),
+      sel("startRange", "Time range", [[24, "Last 24 hours"], [48, "Last 48 hours"], [168, "Last 7 days"]]),
+      sel("topN", "Stories in the top list", [[10, "10"], [20, "20"], [30, "30"], [50, "50"]]),
+      sel("refreshMin", "Check for new stories", [[5, "Every 5 minutes"], [10, "Every 10 minutes"], [30, "Every 30 minutes"], [0, "Only when I press Refresh"]])),
+    group("Watchlist", "Stories about these rank higher and carry a Watchlist mark.",
+      txt("watchCountries", "Countries", "Separate with commas.", "United Kingdom, Taiwan, Poland"),
+      txt("watchCompanies", "Companies and projects", "Also matched against headlines.", "Ørsted, Vestas, Hornsea")),
+    group("Leave out", "Hidden everywhere except Saved.",
+      h("div", { class: "set wide" }, h("div", { class: "lab" }, "Markets to hide"), h("div", { class: "checks" }, markets.map((m) => { const b = h("button", { class: "chip", "aria-pressed": String(prefs.hideMarkets.includes(m)), onclick: () => { const cur = new Set(prefs.hideMarkets); cur.has(m) ? cur.delete(m) : cur.add(m); save("hideMarkets", [...cur]); b.setAttribute("aria-pressed", String(cur.has(m))); } }, m); return b; }))),
+      txt("mutedSources", "Sources to mute", "Exact outlet names, separated by commas.", "Example Daily, Another Outlet"),
+      txt("mutedWords", "Words to mute", "Headlines containing any of these are hidden.", "sponsored, webinar"),
+      sel("minScore", "Minimum importance", [[0, "Show everything"], [40, "Skip minor items"], [55, "Solid industry news and above"], [70, "Major stories only"]]),
+      sw("hideRead", "Hide stories I've opened")),
+    group("Reading", null,
+      sw("newTab", "Open articles in a new tab")),
+    group("Email", "Used by Email brief and by the envelope on each story.",
+      txt("mailTo", "Send to", "One or more addresses, separated by commas. Stays on this device.", "name@company.com"),
+      txt("mailCc", "Cc", null, ""),
+      txt("mailSubject", "Subject", "{date} and {count} are filled in for you.", ""),
+      txt("mailGreeting", "Opening lines", null, "", true),
+      txt("mailSignoff", "Sign-off", "Add your name and title here.", "", true),
+      sel("mailCount", "Stories in the quick brief", [[5, "Top 5"], [10, "Top 10"], [15, "Top 15"], [20, "Top 20"]], "Follows the filters you have on."),
+      sw("mailBriefs", "Include summaries"),
+      sw("mailSource", "Name the outlet"),
+      sw("mailGroup", "Group by market")),
+    group("Your data", "Views, saved stories and settings live in this browser only.",
+      h("div", { class: "set-actions" },
+        h("button", { class: "btn line", onclick: () => { const { _wc, _wco, _ms, _mw, ...clean } = prefs; const blob = new Blob([JSON.stringify({ prefs: clean, views, saved }, null, 2)], { type: "application/json" }); const a = h("a", { href: URL.createObjectURL(blob), download: "windbrief-backup.json" }); a.click(); URL.revokeObjectURL(a.href); } }, "Download backup"),
+        h("button", { class: "btn line", onclick: () => { const inp = h("input", { type: "file", accept: "application/json", onchange: async () => { try { const b = JSON.parse(await inp.files[0].text()); if (b.prefs) { prefs = { ...PREF_DEFAULTS, ...b.prefs }; store.set("prefs", b.prefs); } if (Array.isArray(b.views)) { views = b.views; store.set("views", views); } if (b.saved) { saved = b.saved; store.set("saved", saved); } applyPrefs(); render(); openSettings(); toast("Backup restored."); } catch { toast("That file isn't a WindBrief backup."); } } }); inp.click(); } }, "Restore backup"),
+        h("button", { class: "btn line", onclick: () => { read = new Set(); store.set("read", []); render(); toast("Reading history cleared."); } }, "Clear reading history"),
+        h("button", { class: "btn line", onclick: () => { if (!confirm("Reset all settings to their defaults? Saved stories and views are kept.")) return; prefs = { ...PREF_DEFAULTS }; store.set("prefs", {}); applyPrefs(); render(); openSettings(); } }, "Reset settings"))));
+  el.hidden = false; $("#scrim").hidden = false; el.scrollTop = 0; el.focus();
+}

@@ -35,6 +35,14 @@
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 10a6 6 0 1 1-1.8-4.3M16 3.5v3h-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
         <span class="label">Refresh</span>
       </button>
+      <button class="btn ghost" id="emailTop" title="Prepare an email with today's top stories">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5.5h14v9H3zM3.5 6l6.5 5 6.5-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+        <span class="label">Email brief</span>
+      </button>
+      <button class="btn ghost" id="settingsBtn" title="Settings">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h6M14 6h2M4 14h2M10 14h6M12 4v4M8 12v4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <span class="label">Settings</span>
+      </button>
       <button class="btn ghost" id="install" hidden>Install app</button>
     </div>
   </div>
@@ -95,6 +103,9 @@
 <div class="scrim" id="scrim" hidden></div>
 <aside class="detail" id="detail" aria-label="Story details" tabindex="-1" hidden></aside>
 
+<div class="tray" id="tray" hidden></div>
+<div class="toast" id="toast" role="status" hidden></div>
+<script>try{const p=JSON.parse(localStorage.getItem("wb.prefs"))||{},r=document.documentElement;if(p.theme&&p.theme!=="system")r.dataset.theme=p.theme;if(p.size)r.dataset.size=p.size}catch{}</script>
 <script src="app.js" type="module"></script>
 </body>
 </html>
