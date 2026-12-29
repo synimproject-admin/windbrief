@@ -9,6 +9,8 @@ import { translateTitles, translateText } from "./translate.mjs";
 import { SEGMENTS, TOPICS, REGIONS, COUNTRIES, COUNTRY_MATCHERS, COMPANY_MATCHERS, regionOf } from "./taxonomy.mjs";
 import { classifyWithAI } from "./ai.mjs";
 import { addFactSheets } from "./facts.mjs";
+const TLD_COUNTRY = { uk: "United Kingdom", ie: "Ireland", de: "Germany", fr: "France", es: "Spain", it: "Italy", nl: "Netherlands", be: "Belgium", dk: "Denmark", se: "Sweden", no: "Norway", fi: "Finland", pl: "Poland", pt: "Portugal", gr: "Greece", tr: "Turkey", au: "Australia", nz: "New Zealand", in: "India", jp: "Japan", kr: "South Korea", cn: "China", tw: "Taiwan", vn: "Vietnam", ph: "Philippines", br: "Brazil", mx: "Mexico", ar: "Argentina", cl: "Chile", za: "South Africa", ca: "Canada" };
+const LANG_COUNTRY = { ja: "Japan", ko: "South Korea", vi: "Vietnam", pl: "Poland", tr: "Turkey", da: "Denmark", sv: "Sweden", no: "Norway", it: "Italy", nl: "Netherlands", de: "Germany", fr: "France", "zh-CN": "China", "zh-TW": "Taiwan" };
 import { lookupProjects } from "./lookup.mjs";
 import { enrich } from "./enrich.mjs";
 
@@ -254,6 +256,16 @@ async function main() {
     if (!SEGMENTS.includes(it.segment)) it.segment = "Renewables (general)";
     if (!TOPICS.includes(it.topic)) it.topic = "Other";
     it.countries = [...new Set((it.countries ?? []).filter((c) => COUNTRIES[c]))].slice(0, 5);
+    // No country in the headline: fall back to the project record, the summary,
+    // the outlet's national web address, then the language it was written in.
+    if (!it.countries.length) {
+      const text = `${it.brief ?? ""} ${it.facts?.country ?? ""} ${it.facts?.location ?? ""} ${it.geo?.label ?? ""}`;
+      const found = COUNTRY_MATCHERS.filter((m) => m.ci.test(text) || m.cs?.test(text)).map((m) => m.name).filter((c) => c !== "European Union").slice(0, 2);
+      let host = ""; try { host = new URL(it.url).hostname; } catch {}
+      const byTld = TLD_COUNTRY[host.split(".").pop()], byLang = LANG_COUNTRY[it.lang];
+      const guess = found.length ? found : [byTld, byLang].filter((c) => c && COUNTRIES[c]).slice(0, 1);
+      if (guess.length) { it.countries = guess; if (!REGIONS.includes(it.region) || it.region === "Global") it.region = regionOf(guess[0]) ?? it.region; }
+    }
     if (!REGIONS.includes(it.region)) it.region = "Global";
     it.companies = [...new Set(it.companies ?? [])].slice(0, 5);
     it.score = Math.max(0, Math.min(100, Math.round(it.score ?? 0)));

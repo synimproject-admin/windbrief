@@ -212,6 +212,10 @@ function renderChrome() {
   $("#applied").replaceChildren(...chips);
 }
 
+const placeOf = (it) => ((it.countries ?? []).length ? it.countries.slice(0, 3).join(" · ") : it.region && it.region !== "Global" ? it.region : "Global");
+const kicker = (it) => h("p", { class: "where" }, (it.countries ?? []).length
+  ? it.countries.slice(0, 3).flatMap((c, j) => [j ? " · " : null, h("button", { title: `Show only ${c}`, onclick: () => setOnly("country", c) }, c)])
+  : placeOf(it), (it.countries ?? []).length > 3 ? ` +${it.countries.length - 3}` : null);
 const folded = new Set(["region", "country", "company", "source"]);
 function renderFacets() {
   const blocks = FACETS.map((fc) => {
@@ -245,7 +249,6 @@ function storyRow(it, i) {
   const cap = capacity(it);
   const tags = [
     h("button", { class: "tag", onclick: () => setOnly("segment", it.segment) }, h("span", { class: "dot " + (SEG_DOT[it.segment] ?? "") }), it.segment),
-    ...(it.countries ?? []).slice(0, 2).map((c) => h("button", { class: "tag", onclick: () => setOnly("country", c) }, c)),
     it.topic !== "Other" ? h("button", { class: "tag", onclick: () => setOnly("topic", it.topic) }, it.topic) : null,
   ].filter(Boolean);
   const isNew = lastVisit && Date.parse(it.date) > lastVisit && !read.has(it.id);
@@ -254,6 +257,7 @@ function storyRow(it, i) {
       h("div", { class: "rank", "aria-hidden": "true" }, ranked ? i + 1 : ""),
       !ranked ? h("div", { class: "when" }, ago(it.date)) : null),
     h("div", {},
+      kicker(it),
       h("h3", {}, h("a", { href: safeUrl(it.url), onclick: (e) => { if (e.metaKey || e.ctrlKey) return markRead(it); e.preventDefault(); openDetail(it); }, onauxclick: () => markRead(it) }, it.title)),
       it.brief ? h("p", { class: "brief" }, it.brief) : null,
       h("div", { class: "meta" },
@@ -366,6 +370,7 @@ async function openDetail(it) {
   if (coverage.length > 1) points.push(`Also reported by ${coverage.slice(1, 4).map((c) => c.n).join(", ")}${coverage.length > 4 ? ` and ${coverage.length - 4} more` : ""}.`);
   put(el,
     h("div", { class: "detail-top" }, h("span", {}, `${srcName(it)} · ${ago(it.date)} ago`), h("button", { class: "icon-btn", "aria-label": "Close details", onclick: closeDetail }, svg(ICON.close))),
+    kicker(it),
     h("h2", {}, it.title),
     it.lang ? h("p", { class: "orig" }, `Translated from ${LANGS[it.lang] ?? it.lang}. Original: `, h("a", { href: safeUrl(it.url), target: "_blank", rel: "noopener" }, it.orig ?? "open")) : null,
     pic,
@@ -587,7 +592,7 @@ function writeSummary(items, links) {
     if (!mine.length) continue;
     for (const it of mine) left.splice(left.indexOf(it), 1);
     out.push("", name.toUpperCase());
-    for (const it of mine) out.push(`• ${it.title}.${it.brief ? " " + it.brief : ""}${factText(it)} (${srcName(it)}, ${dayOf(it)})${links ? "\n  " + linkOf(it) : ""}`);
+    for (const it of mine) out.push(`• ${placeOf(it)}: ${it.title}.${it.brief ? " " + it.brief : ""}${factText(it)} (${srcName(it)}, ${dayOf(it)})${links ? "\n  " + linkOf(it) : ""}`);
   }
   return out.join("\n");
 }

@@ -553,3 +553,9 @@ kbd { font: 500 0.6875rem var(--sans); border: 1px solid var(--rule); border-rad
 }
 
 @media (max-width: 60rem) { #refresh { display: none; } }
+
+/* Country above every headline */
+.where { font: 600 0.6875rem/1.2 var(--sans); letter-spacing: 0.09em; text-transform: uppercase; color: var(--accent-ink); margin: 0 0 0.3rem; }
+.where button { font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; padding: 0; }
+.where button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.detail .where { margin-bottom: 0.4rem; }
