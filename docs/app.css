@@ -398,3 +398,6 @@ kbd { font: 500 0.6875rem var(--sans); border: 1px solid var(--rule); border-rad
 .points { list-style: none; display: grid; gap: 0.55rem; }
 .points li { position: relative; padding-left: 1.1rem; color: var(--ink); line-height: 1.45; }
 .points li::before { content: ""; position: absolute; left: 0.1rem; top: 0.6em; width: 0.35rem; height: 0.35rem; border-radius: 50%; background: var(--ink-3); }
+
+.btn.live { background: oklch(0.55 0.19 25); color: #fff; }
+.rec-state { color: var(--ink-3); font-size: 0.8125rem; }

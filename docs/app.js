@@ -187,7 +187,7 @@ function render() {
 }
 
 function renderChrome() {
-  for (const b of document.querySelectorAll(".tabs button")) b.setAttribute("aria-selected", b.dataset.tab === state.tab);
+  for (const b of document.querySelectorAll(".tabs button[data-tab]")) b.setAttribute("aria-selected", b.dataset.tab === state.tab);
   for (const b of document.querySelectorAll(".range button")) b.setAttribute("aria-pressed", +b.dataset.range === state.range);
   $(".range").hidden = state.tab === "saved";
   const nSaved = Object.keys(saved).length;
@@ -276,6 +276,7 @@ function renderList() {
     state.tab === "saved" ? (all.length ? `${all.length} saved ${all.length === 1 ? "story" : "stories"}` : "") :
     all.length ? `${state.tab === "brief" || !!DESKS[state.tab] ? `Top ${Math.min(shown.length, all.length)} of ${all.length}` : all.length} ${all.length === 1 ? "story" : "stories"} from the last ${rangeTxt}${DESKS[state.tab] ? " " + DESKS[state.tab].about : ""}${state.tab === "brief" || !!DESKS[state.tab] ? ", ranked by importance" : ""}` : "";
   if (!data.generated) return $("#list").replaceChildren(...Array.from({ length: 6 }, () => h("li", { class: "skeleton" })));
+  if (!$("#bigmap")) { if (!sessionStorage.getItem("wb.reloaded")) { sessionStorage.setItem("wb.reloaded", "1"); location.reload(); } return; }
   $("#bigmap").hidden = state.tab !== "map";
   const cur = document.querySelector('.tabs [aria-selected="true"]'), strip = cur?.parentElement;
   if (cur && strip.scrollWidth > strip.clientWidth) strip.scrollTo({ left: cur.offsetLeft - strip.clientWidth / 2 + cur.offsetWidth / 2, behavior: "smooth" });
@@ -486,7 +487,7 @@ function clearAll() { state.f = {}; state.q = ""; state.limit = prefs.topN; rend
 if (location.hash.length > 1) decodeState(location.hash.slice(1));
 else if (prefs.startWith === "last") decodeState(store.get("state", ""));
 else { state.tab = prefs.startTab; state.range = prefs.startRange; const v = views.find((x) => x.name === prefs.startWith); if (v) state.f = structuredClone(v.f); }
-for (const b of document.querySelectorAll(".tabs button")) b.addEventListener("click", () => { state.tab = b.dataset.tab; state.limit = prefs.topN; render(); });
+for (const b of document.querySelectorAll(".tabs button[data-tab]")) b.addEventListener("click", () => { state.tab = b.dataset.tab; state.limit = prefs.topN; render(); });
 for (const b of document.querySelectorAll(".range button")) b.addEventListener("click", () => { state.range = +b.dataset.range; state.limit = prefs.topN; render(); });
 let qTimer;
 $("#q").addEventListener("input", (e) => { clearTimeout(qTimer); qTimer = setTimeout(() => { state.q = e.target.value.trim(); state.limit = prefs.topN; render(); }, 140); });
@@ -519,9 +520,10 @@ $("#install").addEventListener("click", async () => { await installEvt?.prompt()
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 
 $("#settingsBtn").addEventListener("click", openSettings);
-$("#draftBtn").addEventListener("click", openDraft);
-$("#copyAll").addEventListener("click", () => copyBullets(visible().slice(0, state.tab === "map" ? 250 : state.limit)));
-$("#csv").addEventListener("click", () => downloadCsv(visible()));
+$("#draftBtn")?.addEventListener("click", openDraft);
+$("#changesBtn")?.addEventListener("click", openChanges);
+$("#copyAll")?.addEventListener("click", () => copyBullets(visible().slice(0, state.tab === "map" ? 250 : state.limit)));
+$("#csv")?.addEventListener("click", () => downloadCsv(visible()));
 render();
 load().then(() => store.set("lastVisit", Date.now()));
 setInterval(() => { if (!document.hidden && prefs.refreshMin && Date.now() - lastLoad >= prefs.refreshMin * 6e4 - 5e3) load(); }, 6e4);
@@ -579,6 +581,46 @@ function openDraft() {
       h("button", { class: "btn line", onclick: () => sendText("wa", subject(), area.value) }, "WhatsApp")),
     h("p", { class: "note" }, "Email draft opens your own mail program with the text; nothing is sent until you press send there. WhatsApp opens the chat picker."));
   fill();
+  el.hidden = false; $("#scrim").hidden = false; el.scrollTop = 0; el.focus();
+}
+
+// ---------- change requests ----------
+let rec = null;
+function openChanges() {
+  lastFocus = document.activeElement;
+  const el = $("#detail");
+  el.classList.add("settings");
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const area = h("textarea", { class: "draft", rows: 10, placeholder: "Say or type what you would change: a section to add, something that is wrong, a source you miss…", "aria-label": "Your change request" });
+  area.value = store.get("change", "");
+  area.addEventListener("input", () => store.set("change", area.value));
+  const lang = h("select", { "aria-label": "Language you will speak" }, [["es-ES", "Español"], ["en-GB", "English"], ["fr-FR", "Français"], ["pt-PT", "Português"]].map(([v, n]) => h("option", { value: v }, n)));
+  const state2 = h("span", { class: "rec-state" }, "");
+  const mic = h("button", { class: "btn", type: "button" }, "Start dictating");
+  const stop = () => { try { rec?.stop(); } catch {} rec = null; mic.textContent = "Start dictating"; mic.classList.remove("live"); state2.textContent = ""; };
+  mic.onclick = () => {
+    if (rec) return stop();
+    if (!SR) return toast("This browser cannot transcribe. Use the microphone key on your keyboard instead.");
+    const base = area.value ? area.value.replace(/\s*$/, " ") : "";
+    let done = "";
+    rec = new SR(); rec.lang = lang.value; rec.continuous = true; rec.interimResults = true;
+    rec.onresult = (e) => { let live = ""; for (let i = e.resultIndex; i < e.results.length; i++) { const t = e.results[i][0].transcript; if (e.results[i].isFinal) done += t.trim() + ". "; else live += t; } area.value = base + done + live; store.set("change", area.value); };
+    rec.onerror = (e) => { toast(e.error === "not-allowed" ? "Allow the microphone for this page to dictate." : "Dictation stopped. Press Start to go on."); stop(); };
+    rec.onend = () => { if (rec) stop(); };
+    rec.start(); mic.textContent = "Stop"; mic.classList.add("live"); state2.textContent = "Listening…";
+  };
+  const text = () => `WindBrief · change request (${new Date().toLocaleDateString("en-GB")})\n\n${area.value.trim()}`;
+  put(el,
+    h("div", { class: "detail-top" }, h("span", {}, "Kept on this device until you send it"), h("button", { class: "icon-btn", "aria-label": "Close", onclick: () => { stop(); closeDetail(); } }, svg(ICON.close))),
+    h("h2", {}, "Changes"),
+    h("p", { class: "note" }, "Say what you would like changed in WindBrief. It is written down as you speak; check it, then send it by WhatsApp to the person who looks after the page."),
+    h("div", { class: "draft-opts" }, mic, lang, state2),
+    area,
+    h("div", { class: "cta" },
+      h("button", { class: "btn", onclick: () => { if (!area.value.trim()) return toast("Nothing to send yet."); stop(); sendText("wa", "WindBrief change request", text()); } }, "Send by WhatsApp"),
+      h("button", { class: "btn line", onclick: () => sendText("copy", "", text()) }, "Copy"),
+      h("button", { class: "btn ghost", onclick: () => { area.value = ""; store.set("change", ""); } }, "Clear")),
+    h("p", { class: "note" }, SR ? "Dictation uses your browser's speech service. Nothing is sent to anyone until you press Send." : "This browser cannot transcribe speech: type the text, or use the microphone key on your phone keyboard."));
   el.hidden = false; $("#scrim").hidden = false; el.scrollTop = 0; el.focus();
 }
 
