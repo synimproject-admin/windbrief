@@ -13,6 +13,7 @@
   "private": true,
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
+    "@huggingface/transformers": "^3.8.1",
     "fast-xml-parser": "^5.12.2"
   },
   "devDependencies": {

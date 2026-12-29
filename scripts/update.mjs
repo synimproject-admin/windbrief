@@ -8,6 +8,7 @@ import { SEARCHES, FEEDS, FOREIGN, TIER1, BLOCKED } from "./sources.mjs";
 import { translateTitles, translateText } from "./translate.mjs";
 import { SEGMENTS, TOPICS, REGIONS, COUNTRIES, COUNTRY_MATCHERS, COMPANY_MATCHERS, regionOf } from "./taxonomy.mjs";
 import { classifyWithAI, groupWithAI } from "./ai.mjs";
+import { embedTitles, cosine } from "./embed.mjs";
 import { addFactSheets } from "./facts.mjs";
 const TLD_COUNTRY = { uk: "United Kingdom", ie: "Ireland", de: "Germany", fr: "France", es: "Spain", it: "Italy", nl: "Netherlands", be: "Belgium", dk: "Denmark", se: "Sweden", no: "Norway", fi: "Finland", pl: "Poland", pt: "Portugal", gr: "Greece", tr: "Turkey", au: "Australia", nz: "New Zealand", in: "India", jp: "Japan", kr: "South Korea", cn: "China", tw: "Taiwan", vn: "Vietnam", ph: "Philippines", br: "Brazil", mx: "Mexico", ar: "Argentina", cl: "Chile", za: "South Africa", ca: "Canada", eus: "Spain", cat: "Spain", gal: "Spain", co: "Colombia", pe: "Peru", uy: "Uruguay", ng: "Nigeria", gh: "Ghana", ke: "Kenya", eg: "Egypt", ma: "Morocco", hk: "China", my: "Malaysia", sg: "Singapore", id: "Indonesia", th: "Thailand", pk: "Pakistan", bd: "Bangladesh", lk: "Sri Lanka", ae: "United Arab Emirates", sa: "Saudi Arabia", il: "Israel", ch: "Switzerland", at: "Austria", cz: "Czech Republic", hu: "Hungary", ro: "Romania", bg: "Bulgaria", hr: "Croatia", rs: "Serbia", ua: "Ukraine", ee: "Estonia", lv: "Latvia", lt: "Lithuania", sk: "Slovakia", ru: "Russia" };
 const LANG_COUNTRY = { ja: "Japan", ko: "South Korea", vi: "Vietnam", pl: "Poland", tr: "Turkey", da: "Denmark", sv: "Sweden", no: "Norway", it: "Italy", nl: "Netherlands", de: "Germany", fr: "France", "zh-CN": "China", "zh-TW": "Taiwan", fi: "Finland", el: "Greece", ro: "Romania", cs: "Czech Republic", hu: "Hungary", uk: "Ukraine", id: "Indonesia", th: "Thailand", hi: "India" };
@@ -282,14 +283,22 @@ async function main() {
     if (Math.abs(a._d - b._d) > 3 * DAY) return false;
     const words = [...a._t].filter((t) => b._t.has(t) && !/^\d/.test(t)), r = words.filter((t) => RARE.has(t)).length, w = words.length;
     const f = share(a._f, b._f), c = share(a._c, b._c), k = share(a._k, b._k);
+    const sim = cosine(a._v, b._v);
     // Two different sizes or sums in the same unit mean two different stories.
     const unit = (x) => x.replace(/^[\d.]+/, ""), ua = new Set([...a._f].map(unit));
     if (!f && [...b._f].some((x) => ua.has(unit(x)))) return false;
+    if (sim !== null) {
+      // The headline model reads meaning: near-identical sense is enough; a looser match needs a shared figure, company or name.
+      if (sim >= 0.76) return true;
+      if (sim < 0.56) return false;
+      if (sim >= 0.62 && (f >= 1 || c >= 1 || r >= 2)) return true;
+    }
     if (r >= 1 && w >= 3 && c >= 1) return true;
     return (f >= 1 && (r >= 1 || c >= 1)) || (f >= 1 && k >= 1 && a.segment === b.segment && w >= 2) || (r >= 2 && w >= 3 && c >= 1) || (r >= 2 && w >= 4 && k >= 1);
   };
   const live = items.filter((it) => !it.hidden && Date.parse(it.date) > now - 8 * DAY);
   for (const it of live) Object.assign(it, { _d: Date.parse(it.date), _f: figs(it.title), _c: new Set(it.companies), _k: new Set(it.countries) });
+  const meaning = await embedTitles(live);
   const leads = []; let folded = 0;
   const fold = (lead, it) => {
     const have = new Set([lead.source, ...(lead.sources ?? []).map((x) => x.n)]);
@@ -324,11 +333,11 @@ async function main() {
     if (!lead) { leads.push(it); continue; }
     fold(lead, it);
   }
-  console.log(`same-event stories folded together: ${folded}`);
+  console.log(`same-event stories folded together: ${folded} (${meaning ? "by meaning" : "by words"})`);
   // Round-ups, opinion and promotional pieces rank below news.
   const SOFT = /\b(top \d+|\d+ (stories|things|ways|reasons|trends)|year in review|review of 20\d\d|recap|round-?up|wrap|commentary|opinion|editorial|explainer|podcast|webinar|interview|awards?|infographics?|what to (know|watch|expect)|here'?s (why|what|how))\b|\?$/i;
 
-  const clean = items.map(({ _t, _d, _f, _c, _k, ...it }) => it).sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+  const clean = items.map(({ _t, _d, _f, _c, _k, _v, ...it }) => it).sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
   await mkdir(new URL("docs/data/", ROOT), { recursive: true });
   await writeFile(STORE, JSON.stringify({ meta: store.meta, items: clean }));
   const published = clean.filter((it) => !it.hidden).map(({ snippet, seen, cls, hidden, lk, rs, im, ft, dup, gp, ...it }) => ({ ...it, score: Math.max(0, it.score - (SOFT.test(it.title) ? 14 : 0)) }));
