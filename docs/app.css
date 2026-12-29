@@ -314,3 +314,10 @@ kbd { font: 500 0.6875rem var(--sans); border: 1px solid var(--rule); border-rad
 .map-legend i.region { background: transparent; border: 2px solid var(--accent); }
 .map-legend i.country { background: transparent; border: 2px dashed var(--ink-3); }
 .tabs { flex-wrap: wrap; row-gap: 0; }
+
+.exports { display: flex; flex-wrap: wrap; gap: 0.3rem 1.25rem; margin-top: 0.9rem; }
+.status { margin-top: 0.5rem; }
+.copy-one { color: var(--ink-3); font-weight: 500; }
+.copy-one:hover { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px; }
+.more-info { margin-left: 0; }
+.story .meta .push { margin-left: auto; display: inline-flex; gap: 1rem; }

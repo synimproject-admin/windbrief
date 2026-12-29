@@ -153,7 +153,7 @@ export function classifyKeywords(it) {
   score += Math.min(18, new Set((t.match(BIG) ?? []).map((s) => s.toLowerCase())).size * 6);
   if (segment === "Offshore wind" || segment === "Floating wind") score += 4;
   if (topic === "Policy & regulation" || topic === "Auctions & tenders") score += 4;
-  return { segment, topic, region, countries: list, companies, score: Math.min(score, 90), brief: it.snippet ? clip(it.snippet, 220) : "" };
+  return { segment, topic, region, countries: list, companies, score: Math.min(score, 90), brief: it.snippet ? clip(it.snippet.replace(/\s*The post .{0,200}? appeared first on .*$/i, "").replace(/\s*(Read more|Continue reading).*$/i, ""), 420) : "" };
 }
 
 // ---------- main ----------

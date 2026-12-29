@@ -242,7 +242,9 @@ function storyRow(it, i) {
         h("span", { class: "sep" }), h("span", {}, isNew ? "New · " : "", ago(it.date) + " ago"),
         cap ? [h("span", { class: "sep" }), h("span", { class: "cap" }, cap)] : null,
         h("span", { class: "sep" }), ...tags.flatMap((t, j) => (j ? [h("span", { class: "sep" }), t] : [t])),
-        h("button", { class: "more-info", onclick: () => openDetail(it) }, "More info", svg(ICON.arrow)))),
+        h("span", { class: "push" },
+          h("button", { class: "copy-one", title: "Copy this story as a bullet point", onclick: () => copyBullets([it]) }, "Copy"),
+          h("button", { class: "more-info", onclick: () => openDetail(it) }, "More info", svg(ICON.arrow))))),
     h("div", { class: "acts" },
       h("button", { class: "icon-btn", "aria-pressed": String(!!saved[it.id]), "aria-label": saved[it.id] ? "Remove from saved" : "Save story", title: saved[it.id] ? "Remove from saved" : "Save story", onclick: () => toggleSaved(it) }, svg(ICON.star))));
 }
@@ -323,6 +325,7 @@ async function openDetail(it) {
     it.brief ? h("p", { class: "brief" }, it.brief) : null,
     h("div", { class: "cta" },
       h("a", { class: "btn", href: safeUrl(it.url), target: "_blank", rel: "noopener", onclick: () => markRead(it) }, "Read the article", svg(ICON.arrow)),
+      h("button", { class: "btn line", onclick: () => copyBullets([it]) }, "Copy as bullet"),
       h("button", { class: "btn ghost", onclick: () => { toggleSaved(it); openDetail(it); } }, saved[it.id] ? "Saved" : "Save")),
     cap ? h("div", { class: "headline-fact" }, h("strong", {}, cap), h("span", {}, f?.capacity_mw ? "project capacity" : "mentioned in the headline")) : null,
     h("h3", {}, f ? "Project sheet" : "At a glance"),
@@ -466,11 +469,38 @@ $("#install").addEventListener("click", async () => { await installEvt?.prompt()
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 
 $("#settingsBtn").addEventListener("click", openSettings);
+$("#copyAll").addEventListener("click", () => copyBullets(visible().slice(0, state.tab === "map" ? 250 : state.limit)));
+$("#csv").addEventListener("click", () => downloadCsv(visible()));
 render();
 load().then(() => store.set("lastVisit", Date.now()));
 setInterval(() => { if (!document.hidden && prefs.refreshMin && Date.now() - lastLoad >= prefs.refreshMin * 6e4 - 5e3) load(); }, 6e4);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && data.generated && Date.now() - Date.parse(data.generated) > 20 * 6e4) load(); });
 setInterval(renderEdition, 6e4);
+
+// ---------- export ----------
+const dayOf = (it) => new Date(it.date).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+async function copyBullets(items) {
+  if (!items.length) return toast("Nothing to copy.");
+  const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const line = (it) => `${it.title}.${it.brief ? " " + it.brief : ""} (${it.source}, ${dayOf(it)})`;
+  const text = items.map((it) => `• ${line(it)}\n  ${it.url}`).join("\n");
+  const html = "<ul>" + items.map((it) => `<li><b>${esc(it.title)}.</b>${it.brief ? " " + esc(it.brief) : ""} (<a href="${esc(safeUrl(it.url))}">${esc(it.source)}</a>, ${dayOf(it)})</li>`).join("") + "</ul>";
+  try {
+    if (window.ClipboardItem) await navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob([html], { type: "text/html" }), "text/plain": new Blob([text], { type: "text/plain" }) })]);
+    else await navigator.clipboard.writeText(text);
+    toast(items.length === 1 ? "Bullet copied." : `${items.length} bullets copied.`);
+  } catch { toast("Couldn't copy. Your browser blocked the clipboard."); }
+}
+function downloadCsv(items) {
+  if (!items.length) return toast("Nothing to download.");
+  const cols = ["Date", "Headline", "Summary", "Source", "Link", "Market", "Topic", "Region", "Countries", "Companies", "Capacity (MW)", "Project", "Status", "Owners", "Operator", "Location", "Latitude", "Longitude", "Other outlets"];
+  const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const rows = items.map((it) => { const f = it.facts ?? {}; return [it.date.slice(0, 16).replace("T", " "), it.title, it.brief, it.source, it.url, it.segment, it.topic, it.region, (it.countries ?? []).join("; "), (it.companies ?? []).join("; "), mwOf(it) || "", f.project, f.status, (f.owners ?? []).map((o) => o.name + (o.stake ? ` (${o.stake})` : "")).join("; "), f.operator, f.location ?? it.geo?.label, f.lat ?? it.geo?.lat, f.lon ?? it.geo?.lon, (it.sources ?? []).map((x) => x.n).join("; ")].map(q).join(","); });
+  const blob = new Blob(["\ufeff" + cols.map(q).join(",") + "\r\n" + rows.join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const a = h("a", { href: URL.createObjectURL(blob), download: `windbrief-${new Date().toISOString().slice(0, 10)}.csv` });
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  toast(`${items.length} stories downloaded.`);
+}
 
 // ---------- toast ----------
 let toastTimer;
