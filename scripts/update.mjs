@@ -71,7 +71,7 @@ function parseFeed(body, src) {
 const ENERGY = /\b(offshore wind|onshore wind|floating wind|wind\s?(farm|power|energy|turbine|project|park|industry|sector|developer|auction|tender|capacity|generation|lease|fleet|blade|installation|market)s?|windfarms?|turbines?|nacelles?|monopiles?|wind[- ]solar|renewables?|clean energy|green energy|energy transition|net[- ]zero|solar|photovoltaic|battery storage|energy storage|green hydrogen|electrolys\w+|interconnector|transmission line|power grid|electricity grid|grid (operator|expansion|investment|congestion|code|upgrade)s?|transmission system operator|curtailment|electrif\w+|heat pumps?|electricity demand|EV charging|energy minist\w+|minist\w+ (of|for) energy|energy secretary|energy department|department of energy|energy regulator|energy commissioner|energy (law|act|bill)|electricity act|grid connection|electricity market|power purchase agreement|PPA|CfD|contracts? for difference|decarboni[sz]\w+|\d+(\.\d+)?\s?[GM]W)\b/i;
 const WINDY = /\b(wind|turbines?|windfarms?|nacelle|monopile|blade)\b/i;
 const WEATHER = /\b(wind (advisory|warning|chill|gusts?|speeds?|damage|storm)|high winds?|strong winds?|gusty|tornado|hurricane|typhoon|cyclone|wildfire|blizzard|forecast: |second wind|wind down|winds down|wind up|winds up)\b/i;
-const JUNK = /\b(stocks?:|stocks? (rally|rallies|surge|soar|jump|to (buy|watch))|stock (price|falls|rises|jumps|slides)|shares? (gain|rall(y|ies)|rise|fall|jump|slide|surge|drop|climb|soar)s?|price target|buy rating|market (size|report|outlook) (to|20\d\d)|CAGR|research report|horoscope|crossword|wordle)\b/i;
+const JUNK = /\b(stocks?:|stocks? (rally|rallies|surge|soar|jump|to (buy|watch))|stock (price|falls|rises|jumps|slides)|shares? (gain|rall(y|ies)|rise|fall|jump|slide|surge|drop|climb|soar)s?|share price|shares (up|down)|stock (climbs|surges|soars|drops|gains)|\((NYSE|NASDAQ|NSE|BSE|LSE|ASX): ?[A-Z.]+\)|\bETFs?\b|should you buy|buy or sell|price target|buy rating|market (size|report|outlook) (to|20\d\d)|CAGR|research report|horoscope|crossword|wordle)\b/i;
 
 const CORE = /wind|turbine|solar|photovolt|renewabl|energy|power|electri|grid|transmission|hydrogen|batter|storage|offshore|nuclear|auction|tender|tariff|utilit|megawatt|gigawatt|\b[MG]Wh?\b|\bPPA\b|decarbon|climate|emission|net.zero|carbon|coal|\bLNG\b|pipeline|interconnect|substation|heat pump|\bEVs?\b/i;
 function relevant(a) {
@@ -275,10 +275,41 @@ async function main() {
     it.score = Math.max(0, Math.min(100, Math.round(it.score ?? 0)));
   }
 
-  const clean = items.map(({ _t, ...it }) => it).sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+  // Same event told by several outlets in different words (or languages): keep one, list the rest under it.
+  const figs = (t) => { const out = new Set(); for (const m of t.replace(/,(\d{3})/g, "$1").matchAll(/(\d+(?:\.\d+)?)\s*-?\s*(gw|mw|kv|gwh|mwh|billion|bn|million|mn|trillion|crore)\b/gi)) { let n = parseFloat(m[1]), u = m[2].toLowerCase(); if (u === "mw" && n >= 1000) { n /= 1000; u = "gw"; } if (u === "bn") u = "billion"; if (u === "mn") u = "million"; out.add(Math.round(n * 100) / 100 + u); } return out; };
+  const share = (a, b) => { let n = 0; for (const x of a) if (b.has(x)) n++; return n; };
+  const sameEvent = (a, b) => {
+    if (Math.abs(a._d - b._d) > 3 * DAY) return false;
+    const words = [...a._t].filter((t) => b._t.has(t) && !/^\d/.test(t)), r = words.filter((t) => RARE.has(t)).length, w = words.length;
+    const f = share(a._f, b._f), c = share(a._c, b._c), k = share(a._k, b._k);
+    // Two different sizes or sums in the same unit mean two different stories.
+    const unit = (x) => x.replace(/^[\d.]+/, ""), ua = new Set([...a._f].map(unit));
+    if (!f && [...b._f].some((x) => ua.has(unit(x)))) return false;
+    if (r >= 1 && w >= 3 && c >= 1) return true;
+    return (f >= 1 && (r >= 1 || c >= 1)) || (f >= 1 && k >= 1 && a.segment === b.segment && w >= 2) || (r >= 2 && w >= 3 && c >= 1) || (r >= 2 && w >= 4 && k >= 1);
+  };
+  const live = items.filter((it) => !it.hidden && Date.parse(it.date) > now - 8 * DAY);
+  for (const it of live) Object.assign(it, { _d: Date.parse(it.date), _f: figs(it.title), _c: new Set(it.companies), _k: new Set(it.countries) });
+  const leads = []; let folded = 0;
+  for (const it of live.sort((a, b) => (TIER1.test(b.source) - TIER1.test(a.source)) || (!!a.lang - !!b.lang) || ((b.n ?? 1) - (a.n ?? 1)) || (b.score - a.score))) {
+    const lead = leads.find((l) => sameEvent(l, it));
+    if (!lead) { leads.push(it); continue; }
+    const have = new Set([lead.source, ...(lead.sources ?? []).map((x) => x.n)]);
+    lead.sources ??= [];
+    for (const x of [{ n: it.source, u: it.url, ...(it.lang ? { l: it.lang } : {}) }, ...(it.sources ?? [])]) if (!have.has(x.n)) { have.add(x.n); lead.sources.push(x); }
+    lead.n = Math.max(lead.n ?? 1, have.size); lead.sources = lead.sources.slice(0, 12);
+    for (const k of ["brief", "img", "facts", "geo", "x"]) if (!lead[k] && it[k]) lead[k] = it[k];
+    if (!lead.countries.length && it.countries.length) { lead.countries = it.countries; lead.region = it.region; }
+    it.hidden = true; it.dup = lead.id; folded++;
+  }
+  console.log(`same-event stories folded together: ${folded}`);
+  // Round-ups, opinion and promotional pieces rank below news.
+  const SOFT = /\b(top \d+|\d+ (stories|things|ways|reasons|trends)|year in review|review of 20\d\d|recap|round-?up|wrap|commentary|opinion|editorial|explainer|podcast|webinar|interview|awards?|infographics?|what to (know|watch|expect)|here'?s (why|what|how))\b|\?$/i;
+
+  const clean = items.map(({ _t, _d, _f, _c, _k, ...it }) => it).sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
   await mkdir(new URL("docs/data/", ROOT), { recursive: true });
   await writeFile(STORE, JSON.stringify({ meta: store.meta, items: clean }));
-  const published = clean.filter((it) => !it.hidden).map(({ snippet, seen, cls, hidden, lk, rs, im, ft, ...it }) => it);
+  const published = clean.filter((it) => !it.hidden).map(({ snippet, seen, cls, hidden, lk, rs, im, ft, dup, ...it }) => ({ ...it, score: Math.max(0, it.score - (SOFT.test(it.title) ? 14 : 0)) }));
   await writeFile(OUT, JSON.stringify({ generated: new Date(now).toISOString(), mode, sourcesOk: ok, sourcesTotal: sources.length, items: published }));
   console.log(`published ${published.length} stories (${mode})`);
 }

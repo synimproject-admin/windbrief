@@ -115,7 +115,7 @@ const activeCount = () => FACETS.reduce((n, { key }) => n + (state.f[key]?.lengt
 
 // ---------- filtering ----------
 const ageH = (it) => (Date.now() - Date.parse(it.date)) / 36e5;
-const eff = (it) => it.score + Math.min(12, 3 * ((it.n ?? 1) - 1)) - Math.min(ageH(it), 72) * 0.25 + (onWatch(it) ? 18 : 0);
+const eff = (it) => it.score + Math.min(24, 5 * ((it.n ?? 1) - 1)) - Math.min(ageH(it), 72) * 0.25 + (onWatch(it) ? 18 : 0);
 function matches(it, skip) {
   if (state.tab !== "saved" && (ageH(it) > state.range || (prefs.hideRead && read.has(it.id)))) return false;
   if (state.q) {
