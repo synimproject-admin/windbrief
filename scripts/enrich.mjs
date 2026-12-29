@@ -70,5 +70,19 @@ export async function enrich(items) {
     } catch {}
   };
   for (let i = 0; i < todo.length; i += 4) { await Promise.all(todo.slice(i, i + 4).map((it) => Promise.race([work(it), sleep(25000)]))); await sleep(400); }
+  // Gallery: the preview picture each other outlet offers for the same story.
+  const more = items.filter((it) => !it.hidden && Date.parse(it.date) > cutoff && (it.sources ?? []).some((x) => x.i === undefined))
+    .sort((a, b) => b.score - a.score).slice(0, 18);
+  const extra = async (it) => {
+    for (const x of it.sources.filter((y) => y.i === undefined).slice(0, 2)) {
+      x.i = 0;
+      try {
+        if (isGN(x.u)) { const u = await realUrl(x.u); if (!u) continue; x.u = u; }
+        const pg = await page(x.u).catch(() => ({}));
+        if (pg.img && pg.img !== it.img) { x.i = pg.img; images++; }
+      } catch {}
+    }
+  };
+  for (let i = 0; i < more.length; i += 3) { await Promise.all(more.slice(i, i + 3).map((it) => Promise.race([extra(it), sleep(30000)]))); await sleep(400); }
   return { tried: todo.length, links, briefs, images };
 }

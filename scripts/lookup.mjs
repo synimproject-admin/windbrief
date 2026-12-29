@@ -121,6 +121,15 @@ async function wikiFacts(page) {
     facts.technology = ib.wind_farm_type ? `${ib.wind_farm_type[0].toUpperCase()}${ib.wind_farm_type.slice(1)} wind` : null;
     if (ib.construction_began && !facts.commissioning) facts.status ??= `Construction began ${ib.construction_began}`;
   } catch {}
+  // Freely licensed photos of the project from Wikimedia Commons, with their credit.
+  try {
+    const im = await getJson(`https://en.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(pg.title)}&generator=images&gimlimit=20&prop=imageinfo&iiprop=url|extmetadata|size&iiurlwidth=1400&format=json&redirects=1`);
+    const strip = (x) => (x ?? "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim().slice(0, 80);
+    facts.images = Object.values(im.query?.pages ?? {}).map((x) => ({ t: x.title, ii: x.imageinfo?.[0] }))
+      .filter((x) => x.ii && /\.(jpe?g|png)$/i.test(x.t) && x.ii.width >= 800 && !/logo|icon|flag|map|locator|symbol|commons|wiki|diagram/i.test(x.t))
+      .slice(0, 6).map((x) => ({ src: x.ii.thumburl ?? x.ii.url, link: x.ii.descriptionurl, credit: [strip(x.ii.extmetadata?.Artist?.value), strip(x.ii.extmetadata?.LicenseShortName?.value), "Wikimedia Commons"].filter(Boolean).join(" · ") }));
+    if (!facts.images.length) delete facts.images;
+  } catch {}
   const qid = pg.pageprops?.wikibase_item;
   if (!qid) return facts;
   const e = (await getJson(`https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${qid}&props=claims&format=json`)).entities?.[qid];
@@ -183,7 +192,7 @@ async function geocode(place, country, cache) {
 export async function lookupProjects(items, meta) {
   meta.geo ??= {};
   const cutoff = Date.now() - 72 * 36e5;
-  const todo = items.filter((it) => it.lk !== 2 && !it.hidden && (it.facts == null || it.facts.origin) && /wind/i.test(it.segment) && Date.parse(it.date) > cutoff)
+  const todo = items.filter((it) => it.lk !== 3 && !it.hidden && (it.facts == null || it.facts.origin) && /wind/i.test(it.segment) && Date.parse(it.date) > cutoff)
     .sort((a, b) => b.score - a.score);
   let wiki = 0, geo = 0, geoCalls = 0, tried = 0;
   for (const it of todo) {
@@ -212,7 +221,7 @@ export async function lookupProjects(items, meta) {
           if (g) { it.geo = g; geo++; }
         }
       }
-      it.lk = 2;
+      it.lk = 3;
     } catch (e) {
       console.warn(`! lookup failed (${e.message}); will retry`);
       await sleep(1500);

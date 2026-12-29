@@ -371,6 +371,7 @@ async function openDetail(it) {
       h("a", { class: it.lang ? "btn line" : "btn", href: safeUrl(it.url), target: "_blank", rel: "noopener", onclick: () => markRead(it) }, "Open original", svg(ICON.arrow)),
       trUrl(it.url) ? h("a", { class: it.lang ? "btn" : "btn line", id: "trBtn", href: trUrl(it.url), target: "_blank", rel: "noopener", onclick: () => markRead(it) }, "Translate") : h("span", { class: "btn line off", title: "The publisher link for this story is still being resolved. Try again in half an hour." }, "Translate soon"),
       h("select", { class: "tr-lang", "aria-label": "Translate to", onchange: (e) => { prefs.trLang = e.target.value; const { _wc, _wco, _ms, _mw, ...clean } = prefs; store.set("prefs", clean); const b = $("#trBtn"); if (b) b.href = trUrl(it.url); render(); } }, TR_LANGS.map(([v, n]) => h("option", { value: v, selected: v === (prefs.trLang || "en") ? "" : null }, n))),
+      h("button", { class: "btn line", onclick: () => openGallery(it) }, "Gallery"),
       h("button", { class: "btn line", onclick: () => copyBullets([it]) }, "Copy as bullet"),
       h("button", { class: "btn ghost", onclick: () => shareOne("mail", it) }, "Email"),
       h("button", { class: "btn ghost", onclick: () => shareOne("wa", it) }, "WhatsApp"),
@@ -522,6 +523,7 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catc
 $("#settingsBtn").addEventListener("click", openSettings);
 $("#draftBtn")?.addEventListener("click", openDraft);
 $("#changesBtn")?.addEventListener("click", openChanges);
+$("#onePageBtn")?.addEventListener("click", openOnePage);
 $("#copyAll")?.addEventListener("click", () => copyBullets(visible().slice(0, state.tab === "map" ? 250 : state.limit)));
 $("#csv")?.addEventListener("click", () => downloadCsv(visible()));
 render();
@@ -582,6 +584,128 @@ function openDraft() {
     h("p", { class: "note" }, "Email draft opens your own mail program with the text; nothing is sent until you press send there. WhatsApp opens the chat picker."));
   fill();
   el.hidden = false; $("#scrim").hidden = false; el.scrollTop = 0; el.focus();
+}
+
+// ---------- gallery ----------
+const fmtCap = (v) => (v >= 1000 ? `${+(v / 1000).toFixed(2)} GW` : `${Math.round(v).toLocaleString("en-GB")} MW`);
+const plate = (kicker, title, body, foot) => h("figure", { class: "plate" }, h("p", { class: "pk" }, kicker), h("figcaption", {}, title), body, foot ? h("p", { class: "pf" }, foot) : null);
+const GLYPH = {
+  turbine: "M12 13v8M9 21h6M12 13l-1-9 1-1 1 1-1 9zM12 13l7 5 .4 1.3-1.4.2-6-6.5zM12 13l-7 5-.4 1.3 1.4.2 6-6.5z",
+  bolt: "M13 3 6 13h5l-1 8 8-11h-5l1-7z",
+  home: "M4 11l8-7 8 7M6 10v9h12v-9M10 19v-5h4v5",
+};
+function chartCapacities(it) {
+  const mine = mwOf(it);
+  if (!mine) return null;
+  // Only single projects: national targets and market totals would dwarf everything.
+  const single = (x) => x.facts?.capacity_mw || (/wind/i.test(x.segment) && x.topic === "Projects & construction" && mwOf(x) <= 4000);
+  const seen = new Set([it.facts?.project ?? it.title]);
+  const others = data.items.filter((x) => x.id !== it.id && mwOf(x) > 0 && single(x)).sort((a, b) => mwOf(b) - mwOf(a))
+    .filter((x) => { const k = x.facts?.project ?? x.title; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 5);
+  const rows = [{ n: it.facts?.project ?? "This story", v: mine, me: true }, ...others.map((x) => ({ n: x.facts?.project ?? x.title, v: mwOf(x) }))].sort((a, b) => b.v - a.v);
+  if (rows.length < 3) return null;
+  const max = rows[0].v;
+  return plate("Scale", "How it compares with other wind projects in the news this week",
+    h("div", { class: "bars" }, rows.map((r) => h("div", { class: "bar" + (r.me ? " me" : "") }, h("span", { class: "bn", title: r.n }, r.n), h("span", { class: "bt" }, h("i", { style: `width:${Math.max(1.5, (r.v / max) * 100)}%` })), h("span", { class: "bv" }, fmtCap(r.v))))),
+    "Capacity as stated in each headline or project record. Source: WindBrief, Global Energy Monitor, Wikipedia.");
+}
+function chartOutput(it) {
+  const mw = mwOf(it);
+  if (!mw || !/wind/i.test(it.segment)) return null;
+  const off = /offshore|floating/i.test(`${it.segment} ${it.facts?.technology ?? ""} ${it.title}`), cf = off ? 0.42 : 0.3;
+  const twh = (mw * cf * 8760) / 1e6, homes = (twh * 1e6) / 3.5;
+  const big = (v) => (v >= 1e6 ? `${(v / 1e6).toFixed(1)}m` : `${Math.round(v / 1000).toLocaleString("en-GB")}k`);
+  const tile = (g, v, l) => h("div", { class: "tile" }, svg(GLYPH[g]), h("strong", {}, v), h("span", {}, l));
+  return plate("In perspective", "What that capacity means",
+    h("div", { class: "tiles" }, tile("turbine", fmtCap(mw), "installed capacity"), tile("bolt", `${twh >= 10 ? Math.round(twh) : twh.toFixed(1)} TWh`, "electricity a year"), tile("home", big(homes), "homes supplied")),
+    `Estimate by WindBrief, not from the article: ${off ? "offshore" : "onshore"} wind at a ${Math.round(cf * 100)}% capacity factor; 3.5 MWh per home a year.`);
+}
+function chartStage(it) {
+  const st = (it.facts?.status ?? "").toLowerCase();
+  if (!st) return null;
+  const steps = ["Announced", "Pre-construction", "Under construction", "Operational"];
+  const at = /operat/.test(st) ? 3 : /under construction|construction began/.test(st) ? 2 : /pre-construction|proposed|consent/.test(st) ? 1 : /announced|early|discovered/.test(st) ? 0 : -1;
+  if (at < 0) return null;
+  return plate("Stage", `Where ${it.facts.project} stands`,
+    h("ol", { class: "stages" }, steps.map((x, i) => h("li", { class: i < at ? "done" : i === at ? "now" : "" }, h("i", {}), h("span", {}, x)))),
+    `Status in the project record${it.facts.commissioning ? `; start year on record: ${it.facts.commissioning}` : ""}. It may lag behind the news.`);
+}
+function chartOwners(it) {
+  const o = it.facts?.owners ?? [];
+  if (o.length < 2) return null;
+  const staked = o.every((x) => parseFloat(x.stake));
+  const tones = ["var(--accent)", "oklch(0.62 0.07 250)", "oklch(0.7 0.06 160)", "oklch(0.72 0.08 80)", "oklch(0.6 0.03 240)", "oklch(0.75 0.02 240)"];
+  return plate("Ownership", "Who is behind the project",
+    h("div", { class: "owners" },
+      staked ? h("div", { class: "split" }, o.map((x, i) => h("i", { style: `flex:${parseFloat(x.stake)};background:${tones[i % tones.length]}`, title: `${x.name} ${x.stake}` }))) : null,
+      h("ul", {}, o.map((x, i) => h("li", {}, h("i", { style: `background:${tones[i % tones.length]}` }), h("span", {}, x.name), h("b", {}, x.stake ?? ""))))),
+    staked ? "Stakes as listed in the project record." : "Stakes are not listed in the project record.");
+}
+function openGallery(it) {
+  const pics = [];
+  const add = (src, credit, link) => { if (src && !pics.some((p) => p.src === src)) pics.push({ src, credit, link }); };
+  add(it.img, srcName(it), it.url);
+  for (const x of it.sources ?? []) if (x.i) add(x.i, x.n, x.u);
+  for (const x of it.facts?.images ?? []) add(x.src, x.credit, x.link);
+  const dlg = h("dialog", { class: "gallery", "aria-label": "Gallery" });
+  const charts = [chartOutput(it), chartCapacities(it), chartStage(it), chartOwners(it)].filter(Boolean);
+  put(dlg,
+    h("div", { class: "g-top" }, h("h2", {}, "Gallery"), h("button", { class: "icon-btn", "aria-label": "Close gallery", onclick: () => dlg.close() }, svg(ICON.close))),
+    h("p", { class: "note" }, it.title),
+    charts.length ? h("h3", { class: "g-h" }, "Infographics") : null,
+    charts.length ? h("div", { class: "g-charts" }, charts) : null,
+    pics.length ? h("h3", { class: "g-h" }, "Photographs") : null,
+    pics.length ? h("div", { class: "g-grid" }, pics.map((p) => { const im = h("img", { src: p.src, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }); const fig = h("figure", {}, h("a", { href: safeUrl(p.link), target: "_blank", rel: "noopener" }, im), h("figcaption", {}, "Photo: ", h("a", { href: safeUrl(p.link), target: "_blank", rel: "noopener" }, p.credit))); im.onerror = () => fig.remove(); return fig; }))
+      : h("p", { class: "note" }, "No pictures found for this story yet. They are collected from the outlets that cover it and from Wikimedia Commons, and more arrive every half hour."));
+  dlg.addEventListener("close", () => dlg.remove());
+  dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
+  document.body.append(dlg);
+  dlg.showModal();
+}
+
+// ---------- one-page brief ----------
+function openOnePage() {
+  const list = visible();
+  if (!list.length) return toast("No stories on screen to write about.");
+  const picked = (k) => [...(state.f[k] ?? [])];
+  const scope = [...picked("country"), ...picked("region"), ...picked("segment"), state.q ? `“${state.q}”` : ""].filter(Boolean).join(" · ") || "Global wind and power markets";
+  const top = [...list].sort((a, b) => eff(b) - eff(a)).slice(0, 6);
+  const day = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+  const tally = (get) => { const m = new Map(); for (const it of list) for (const v of get(it)) if (v && v !== "Other" && v !== "Global") m.set(v, (m.get(v) ?? 0) + 1); return [...m].sort((a, b) => b[1] - a[1]); };
+  const topics = tally((it) => [it.topic]).slice(0, 4), places = tally((it) => it.countries ?? []).slice(0, 5), firms = tally((it) => it.companies ?? []).slice(0, 5);
+  const mw = list.reduce((a, it) => a + mwOf(it), 0);
+  const pol = list.filter((it) => DESKS.policy.test(it)).sort((a, b) => eff(b) - eff(a)).slice(0, 2);
+  const ctx = [
+    `${list.length} stories in the last ${state.range >= 168 ? "7 days" : state.range + " hours"}${topics.length ? `, mostly on ${topics.map(([n, c]) => `${n.toLowerCase()} (${c})`).join(", ")}` : ""}.`,
+    places.length > 1 ? `Most active markets: ${places.map(([n, c]) => `${n} (${c})`).join(", ")}.` : "",
+    firms.length ? `Companies most in the news: ${firms.map(([n]) => n).join(", ")}.` : "",
+    mw ? `Capacity named across these stories adds up to about ${mw >= 1000 ? (mw / 1000).toFixed(1) + " GW" : Math.round(mw) + " MW"} (headline figures, may overlap).` : "",
+    pol.length ? `On the policy side: ${pol.map((it) => it.title).join("; ")}.` : "",
+  ].filter(Boolean);
+  const bullet = (it) => `${it.title}.${it.brief ? " " + it.brief.split(/(?<=[.!?])\s/)[0] : ""}${factText(it)}`;
+  const dlg = h("dialog", { class: "gallery onepage", "aria-label": "One-page brief" });
+  const sheet = h("article", { class: "sheet" },
+    h("p", { class: "kicker" }, `WindBrief · ${day}`),
+    h("h1", { contenteditable: "true" }, scope),
+    h("h3", {}, "Key developments"),
+    h("ul", { class: "points", contenteditable: "true" }, top.map((it) => h("li", {}, bullet(it), " ", h("span", { class: "ref" }, `(${srcName(it)}, ${dayOf(it)})`)))),
+    h("h3", {}, "Context"),
+    h("div", { contenteditable: "true" }, ctx.map((x) => h("p", {}, x))),
+    h("h3", {}, "Our data"),
+    h("div", { class: "slot", contenteditable: "true" }, "Paste your chart here."),
+    h("h3", {}, "Sources"),
+    h("ol", { class: "srcs" }, top.map((it) => h("li", {}, `${srcName(it)}: `, h("a", { href: safeUrl(it.url) }, it.url.replace(/^https?:\/\/(www\.)?/, "").slice(0, 70))))));
+  put(dlg,
+    h("div", { class: "g-top noprint" }, h("h2", {}, "One-page brief"), h("button", { class: "icon-btn", "aria-label": "Close", onclick: () => dlg.close() }, svg(ICON.close))),
+    h("p", { class: "note noprint" }, "Built from the stories on screen: filter by country or region first. Every text here can be edited, and a chart can be pasted into the box."),
+    h("div", { class: "cta noprint" },
+      h("button", { class: "btn", onclick: () => window.print() }, "Print or save as PDF"),
+      h("button", { class: "btn line", onclick: async () => { try { await navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob([sheet.outerHTML], { type: "text/html" }), "text/plain": new Blob([sheet.innerText], { type: "text/plain" }) })]); toast("Copied. Paste it into Word, PowerPoint or an email."); } catch { toast("Couldn't copy. Your browser blocked the clipboard."); } } }, "Copy to paste in a document")),
+    sheet);
+  dlg.addEventListener("close", () => { document.documentElement.classList.remove("printing"); dlg.remove(); });
+  document.body.append(dlg);
+  document.documentElement.classList.add("printing");
+  dlg.showModal();
 }
 
 // ---------- change requests ----------
