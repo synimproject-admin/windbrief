@@ -397,7 +397,7 @@ async function openDetail(it) {
   const box = h("div", { class: "lmap" });
   put(mapBox, h("h3", {}, "Where"), box,
     h("p", { class: "map-cap" }, `${loc.label}${cap ? ` · ${cap}` : ""}${loc.level === "site" ? "" : loc.level === "region" ? " · region named in the headline, not the exact site" : " · country only; no site located yet"}`));
-  const map = L.map(box, { scrollWheelZoom: false }).setView([loc.lat, loc.lon], { site: 8, region: 6, country: 4 }[loc.level]);
+  const map = L.map(box, { scrollWheelZoom: true }).setView([loc.lat, loc.lon], { site: 8, region: 6, country: 4 }[loc.level]);
   tiles(L).addTo(map);
   marker(L, loc, it).addTo(map);
   detailMap?.remove(); detailMap = map;
@@ -413,7 +413,7 @@ function leaflet() {
     document.head.append(sc);
   }));
 }
-const tiles = (L) => L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 12, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors' });
+const tiles = (L) => L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors' });
 async function locate(it) {
   const f = it.facts;
   if (f?.lat != null && f?.lon != null) return { lat: f.lat, lon: f.lon, level: "site", label: [f.project, f.location, f.country].filter(Boolean).slice(0, 2).join(", ") };
