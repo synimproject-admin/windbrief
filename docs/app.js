@@ -217,7 +217,7 @@ function renderChrome() {
 
 const placeOf = (it) => ((it.countries ?? []).length ? it.countries.slice(0, 3).join(" · ") : it.region && it.region !== "Global" ? it.region : "Global");
 const kicker = (it) => h("p", { class: "where" }, (it.countries ?? []).length
-  ? it.countries.slice(0, 3).flatMap((c, j) => [j ? " · " : null, h("button", { title: `Show only ${c}`, onclick: () => setOnly("country", c) }, c)])
+  ? it.countries.slice(0, 3).flatMap((c, j) => [j ? " · " : null, h("button", { title: `Open the ${c} brief`, onclick: () => openCountry(c) }, c)])
   : placeOf(it), (it.countries ?? []).length > 3 ? ` +${it.countries.length - 3}` : null);
 const folded = new Set(["region", "country", "company", "source"]);
 function renderFacets() {
@@ -280,8 +280,11 @@ function storyRow(it, i) {
       h("button", { class: "icon-btn", "aria-pressed": String(!!saved[it.id]), "aria-label": saved[it.id] ? "Remove from saved" : "Save story", title: saved[it.id] ? "Remove from saved" : "Save story", onclick: () => toggleSaved(it) }, svg(ICON.star))));
 }
 
+const isFresh = (it) => lastVisit && Date.parse(it.date) > lastVisit && !read.has(it.id);
 function renderList() {
-  const all = visible();
+  const every = visible(), fresh = state.tab === "saved" ? [] : every.filter(isFresh);
+  if (!fresh.length) state.onlyNew = false;
+  const all = state.onlyNew ? fresh : every;
   const shown = all.slice(0, state.limit);
   const rangeTxt = state.range === 168 ? "7 days" : `${state.range} hours`;
   $("#status").textContent = !data.generated ? "" :
@@ -300,7 +303,9 @@ function renderList() {
           h("p", {}, state.range < 168 && state.tab !== "saved" ? `Nothing in the last ${rangeTxt}. Widen the time range or drop a filter.` : "Try removing a filter or two."),
           state.range < 168 && state.tab !== "saved" ? h("button", { class: "btn", onclick: () => { state.range = 168; render(); } }, "Search the last 7 days") : h("button", { class: "btn", onclick: clearAll }, "Clear all filters"));
     $("#list").replaceChildren(empty);
-  } else $("#list").replaceChildren(...[state.tab !== "saved" && prefs.glance ? glance(all) : null, ...shown.map(storyRow)].filter(Boolean));
+  } else $("#list").replaceChildren(...[fresh.length ? h("li", { class: "newbar" }, h("span", {}, h("b", {}, String(fresh.length)), ` new ${fresh.length === 1 ? "story" : "stories"} since your last visit`),
+    h("button", { class: "link", onclick: () => { state.onlyNew = !state.onlyNew; state.limit = prefs.topN; renderList(); } }, state.onlyNew ? "Show everything" : "Show only the new ones")) : null,
+    state.tab !== "saved" && prefs.glance ? glance(all) : null, ...shown.map(storyRow)].filter(Boolean));
   $("#more").hidden = all.length <= state.limit;
 }
 
@@ -385,6 +390,12 @@ async function openDetail(it) {
     if (f.owners?.length) points.push(`Owned by ${f.owners.map((o) => o.name + (o.stake ? ` (${o.stake})` : "")).join(", ")}${f.operator ? `; operated by ${f.operator}` : ""}.`);
     if (f.location || f.country) points.push(`Located in ${[...(f.location ?? "").split(/,\s*/).filter((x) => x && !/^(offshore|onshore)$/i.test(x)), f.country].filter((x, i, a) => x && a.indexOf(x) === i).join(", ")}${f.commissioning ? `; start ${f.commissioning}` : ""}.`);
   } else if (cap) points.push(`Capacity mentioned in the headline: ${cap}.`);
+  if (it.x) {
+    const figs = [...(it.x.cap ?? []), ...(it.x.money ?? []), it.x.turbines ? `${it.x.turbines} turbines` : null].filter(Boolean);
+    if (figs.length) points.push(`Figures in the article: ${figs.join(", ")}.`);
+    if (it.x.firms?.length) points.push(`Companies named: ${it.x.firms.join(", ")}.`);
+    if (it.x.years?.length) points.push(`Dates it looks ahead to: ${it.x.years.join(", ")}.`);
+  }
   if (coverage.length > 1) points.push(`Also reported by ${coverage.slice(1, 4).map((c) => c.n).join(", ")}${coverage.length > 4 ? ` and ${coverage.length - 4} more` : ""}.`);
   put(el,
     h("div", { class: "detail-top" }, h("span", {}, `${srcName(it)} · ${ago(it.date)} ago`), h("button", { class: "icon-btn", "aria-label": "Close details", onclick: closeDetail }, svg(ICON.close))),
@@ -646,6 +657,49 @@ function openDraft() {
     h("p", { class: "note" }, "Email draft opens your own mail program with the text; nothing is sent until you press send there. WhatsApp opens the chat picker."));
   fill();
   el.hidden = false; $("#scrim").hidden = false; el.scrollTop = 0; el.focus();
+}
+
+// ---------- country brief ----------
+async function openCountry(c) {
+  lastFocus = document.activeElement;
+  const el = $("#detail");
+  el.classList.remove("settings");
+  const all = data.items.filter((it) => (it.countries ?? []).includes(c) && allowed(it)).sort((a, b) => eff(b) - eff(a));
+  const byDate = [...all].sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+  const projects = [...new Map(all.filter((it) => it.facts?.project).map((it) => [it.facts.project, it])).values()].sort((a, b) => mwOf(b) - mwOf(a));
+  const firms = new Map(); for (const it of all) for (const f of it.companies ?? []) firms.set(f, (firms.get(f) ?? 0) + 1);
+  const mw = projects.reduce((a, it) => a + mwOf(it), 0);
+  const used = new Set();
+  const sec = (title, cls, list, n = 5) => { const rows = list.filter((it) => !used.has(it.id)).slice(0, n); rows.forEach((it) => used.add(it.id)); return rows.length ? h("section", { class: "sec " + cls }, h("h3", {}, title),
+    h("ul", { class: "c-list" }, rows.map((it) => h("li", {}, h("button", { onclick: () => openDetail(it) }, it.title), h("span", {}, `${srcName(it)} · ${ago(it.date)} ago`))))) : null; };
+  const fig = (v, l) => h("div", {}, h("strong", {}, v), h("span", {}, l));
+  const box = h("div", { class: "lmap" }), mapSec = h("section", { class: "sec sec-where" }, h("h3", {}, "Where it is happening"), box);
+  put(el,
+    h("div", { class: "detail-top" }, h("span", {}, "Country brief · last 7 days"), h("button", { class: "icon-btn", "aria-label": "Close", onclick: closeDetail }, svg(ICON.close))),
+    h("h2", {}, c),
+    h("div", { class: "glance c-figs" }, h("div", { class: "figs" }, fig(String(all.length), all.length === 1 ? "story" : "stories"), fig(String(projects.length), "projects on record"), mw ? fig(fmtCap(mw), "in those projects") : null, fig(String(firms.size), "companies"))),
+    h("div", { class: "cta" },
+      h("button", { class: "btn", onclick: () => setOnly("country", c) }, "Show only these stories"),
+      h("button", { class: "btn line", onclick: () => { setOnly("country", c); state.range = 168; render(); openOnePage(); } }, "One-page brief")),
+    all.length ? null : h("p", { class: "note" }, "No stories about this country in the last 7 days."),
+    sec("Policy and law", "sec-about", all.filter((it) => DESKS.policy.test(it))),
+    sec("Ministries and regulators", "sec-src", all.filter((it) => DESKS.ministries.test(it)), 4),
+    projects.length ? h("section", { class: "sec sec-sheet" }, h("h3", {}, "Projects in the news"),
+      h("ul", { class: "c-list" }, projects.slice(0, 8).map((it) => h("li", {}, h("button", { onclick: () => openDetail(it) }, it.facts.project),
+        h("span", {}, [capacity(it), it.facts.status, (it.facts.owners ?? []).slice(0, 2).map((o) => o.name).join(", ")].filter(Boolean).join(" · ")))))) : null,
+    sec("Grids and electrification", "sec-where", all.filter((it) => DESKS.grids.test(it) || DESKS.electrification.test(it))),
+    mapSec,
+    sec("Other top stories", "sec-about", all, 6),
+    sec("Most recent", "sec-src", byDate, 5),
+    firms.size ? h("section", { class: "sec" }, h("h3", {}, "Companies active"), h("div", { class: "checks" }, [...firms].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([f, n]) => h("button", { class: "chip", onclick: () => { state.f.country = [c]; setOnly("company", f); } }, `${f} ${n}`)))) : null);
+  el.hidden = false; $("#scrim").hidden = false; el.scrollTop = 0; el.focus();
+  const L = await leaflet(), pts = [];
+  detailMap?.remove();
+  const map = detailMap = L.map(box, { scrollWheelZoom: true });
+  tiles(L).addTo(map);
+  for (const it of all.slice(0, 80)) { const loc = await locate(it); if (!loc || loc.level === "country") continue; const m = marker(L, loc, it); m.options.title = ""; m.bindTooltip(it.title, { direction: "top" }).on("click", () => openDetail(it)).addTo(map); pts.push([loc.lat, loc.lon]); }
+  if (pts.length) map.fitBounds(pts, { padding: [40, 40], maxZoom: 7 });
+  else { world ??= await fetch("world.json").then((r) => r.json()).catch(() => ({})); const w = world[c]; w ? map.setView([90 - (w.c[1] / 500) * 180, (w.c[0] / 1000) * 360 - 180], 4) : mapSec.remove(); }
 }
 
 // ---------- gallery ----------

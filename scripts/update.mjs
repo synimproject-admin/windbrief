@@ -236,7 +236,7 @@ async function main() {
   const lk = await lookupProjects(items, store.meta);
   console.log(`project lookups ${lk.tried}: ${lk.wiki} with a public record, ${lk.geo} placed by region`);
   const en = await enrich(items);
-  console.log(`publisher pages ${en.tried}: links ${en.links}, summaries ${en.briefs}, pictures ${en.images}`);
+  console.log(`publisher pages ${en.tried}: links ${en.links}, summaries ${en.briefs}, pictures ${en.images}, articles read ${en.read}`);
   // Outlet names written in another script get an English reading next to the original.
   let named = 0;
   for (const it of items) {
@@ -274,7 +274,7 @@ async function main() {
   const clean = items.map(({ _t, ...it }) => it).sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
   await mkdir(new URL("docs/data/", ROOT), { recursive: true });
   await writeFile(STORE, JSON.stringify({ meta: store.meta, items: clean }));
-  const published = clean.filter((it) => !it.hidden).map(({ snippet, seen, cls, hidden, lk, rs, im, ...it }) => it);
+  const published = clean.filter((it) => !it.hidden).map(({ snippet, seen, cls, hidden, lk, rs, im, ft, ...it }) => it);
   await writeFile(OUT, JSON.stringify({ generated: new Date(now).toISOString(), mode, sourcesOk: ok, sourcesTotal: sources.length, items: published }));
   console.log(`published ${published.length} stories (${mode})`);
 }
