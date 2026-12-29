@@ -27,7 +27,6 @@ const PREF_DEFAULTS = {
   startTab: "brief", startRange: 24, startWith: "last", topN: 30, refreshMin: 10,
   hideMarkets: [], watchCountries: "", watchCompanies: "", mutedSources: "", mutedWords: "", minScore: 0,
   newTab: true, hideRead: false,
-  mailTo: "", mailCc: "", mailSubject: "Wind briefing, {date}", mailGreeting: "Hi,\n\nToday's main wind stories:", mailSignoff: "Best regards,", mailBriefs: true, mailGroup: false, mailSource: true, mailCount: 10,
 };
 let prefs = { ...PREF_DEFAULTS, ...store.get("prefs", {}) };
 const listOf = (str) => String(str ?? "").split(/[,;\n]/).map((x) => x.trim().toLowerCase()).filter(Boolean);
@@ -41,7 +40,6 @@ function applyPrefs() {
 }
 const onWatch = (it) => (it.countries ?? []).some((c) => prefs._wc.includes(c.toLowerCase())) || (it.companies ?? []).some((c) => prefs._wco.includes(c.toLowerCase())) || (prefs._wco.length && prefs._wco.some((w) => it.title.toLowerCase().includes(w)));
 const allowed = (it) => !prefs.hideMarkets.includes(it.segment) && it.score >= prefs.minScore && !prefs._ms.includes(it.source.toLowerCase()) && !prefs._mw.some((w) => it.title.toLowerCase().includes(w));
-const picked = new Map();
 const safeUrl = (u) => (/^https?:\/\//i.test(u ?? "") ? u : "#");
 
 const WIND = ["Offshore wind", "Floating wind", "Onshore wind", "Wind (general)"];
@@ -243,7 +241,6 @@ function storyRow(it, i) {
         h("span", { class: "sep" }), ...tags.flatMap((t, j) => (j ? [h("span", { class: "sep" }), t] : [t])),
         h("button", { class: "more-info", onclick: () => openDetail(it) }, "More info", svg(ICON.arrow)))),
     h("div", { class: "acts" },
-      h("button", { class: "icon-btn" + (picked.has(it.id) ? " picked" : ""), "aria-pressed": String(picked.has(it.id)), "aria-label": picked.has(it.id) ? "Remove from email" : "Add to email", title: picked.has(it.id) ? "Remove from email" : "Add to email", onclick: () => { picked.has(it.id) ? picked.delete(it.id) : picked.set(it.id, it); renderList(); renderTray(); } }, svg(ICON.mail)),
       h("button", { class: "icon-btn", "aria-pressed": String(!!saved[it.id]), "aria-label": saved[it.id] ? "Remove from saved" : "Save story", title: saved[it.id] ? "Remove from saved" : "Save story", onclick: () => toggleSaved(it) }, svg(ICON.star))));
 }
 
@@ -319,7 +316,6 @@ async function openDetail(it) {
     it.brief ? h("p", { class: "brief" }, it.brief) : null,
     h("div", { class: "cta" },
       h("a", { class: "btn", href: safeUrl(it.url), target: "_blank", rel: "noopener", onclick: () => markRead(it) }, "Read the article", svg(ICON.arrow)),
-      h("button", { class: "btn line", onclick: () => openEmail([it]) }, "Email this"),
       h("button", { class: "btn ghost", onclick: () => { toggleSaved(it); openDetail(it); } }, saved[it.id] ? "Saved" : "Save")),
     cap ? h("div", { class: "headline-fact" }, h("strong", {}, cap), h("span", {}, f?.capacity_mw ? "project capacity" : "mentioned in the headline")) : null,
     h("h3", {}, f ? "Project sheet" : "At a glance"),
@@ -423,7 +419,6 @@ $("#install").addEventListener("click", async () => { await installEvt?.prompt()
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 
 $("#settingsBtn").addEventListener("click", openSettings);
-$("#emailTop").addEventListener("click", () => openEmail(visible().slice(0, prefs.mailCount)));
 render();
 load().then(() => store.set("lastVisit", Date.now()));
 setInterval(() => { if (!document.hidden && prefs.refreshMin && Date.now() - lastLoad >= prefs.refreshMin * 6e4 - 5e3) load(); }, 6e4);
@@ -433,67 +428,6 @@ setInterval(renderEdition, 6e4);
 // ---------- toast ----------
 let toastTimer;
 function toast(msg) { const t = $("#toast"); t.textContent = msg; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), 2600); }
-
-// ---------- email ----------
-function buildEmail(items) {
-  const date = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
-  const subject = prefs.mailSubject.replaceAll("{date}", date).replaceAll("{count}", items.length);
-  const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-  const groups = prefs.mailGroup ? [...Map.groupBy(items, (it) => it.segment)] : [["", items]];
-  let text = prefs.mailGreeting.trim() + "\n\n", html = `<p>${esc(prefs.mailGreeting.trim()).replace(/\n/g, "<br>")}</p>`, n = 0;
-  for (const [name, list] of groups) {
-    if (name) { text += name.toUpperCase() + "\n\n"; html += `<p><b>${esc(name)}</b></p>`; }
-    html += `<ol start="${n + 1}">`;
-    for (const it of list) {
-      n++;
-      const src = prefs.mailSource ? ` (${it.source})` : "";
-      const brief = prefs.mailBriefs && it.brief ? it.brief : "";
-      text += `${n}. ${it.title}${src}\n${brief ? "   " + brief + "\n" : ""}   ${it.url}\n\n`;
-      html += `<li><a href="${esc(safeUrl(it.url))}">${esc(it.title)}</a>${esc(src)}${brief ? `<br>${esc(brief)}` : ""}</li>`;
-    }
-    html += "</ol>";
-  }
-  text += prefs.mailSignoff.trim(); html += `<p>${esc(prefs.mailSignoff.trim()).replace(/\n/g, "<br>")}</p>`;
-  return { subject, text, html };
-}
-async function copyEmail(mail) {
-  try {
-    if (window.ClipboardItem) await navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob([mail.html], { type: "text/html" }), "text/plain": new Blob([mail.text], { type: "text/plain" }) })]);
-    else await navigator.clipboard.writeText(mail.text);
-    return true;
-  } catch { try { await navigator.clipboard.writeText(mail.text); return true; } catch { return false; } }
-}
-function openEmail(items) {
-  if (!items.length) return toast("No stories to email. Pick some with the envelope icon.");
-  lastFocus = document.activeElement;
-  const mail = buildEmail(items);
-  const el = $("#detail");
-  el.classList.add("settings");
-  put(el,
-    h("div", { class: "detail-top" }, h("span", {}, `${items.length} ${items.length === 1 ? "story" : "stories"}`), h("button", { class: "icon-btn", "aria-label": "Close", onclick: closeDetail }, svg(ICON.close))),
-    h("h2", {}, "Email brief"),
-    h("p", { class: "brief" }, "Copy keeps the headlines as clickable links when you paste into Outlook, Gmail or Apple Mail."),
-    h("div", { class: "cta" },
-      h("button", { class: "btn", onclick: async () => toast((await copyEmail(mail)) ? "Email copied. Paste it into a new message." : "Couldn't copy. Select the text below instead.") }, "Copy email"),
-      h("button", { class: "btn line", onclick: async () => {
-        const head = `mailto:${encodeURIComponent(prefs.mailTo)}?${prefs.mailCc ? `cc=${encodeURIComponent(prefs.mailCc)}&` : ""}subject=${encodeURIComponent(mail.subject)}`;
-        const full = `${head}&body=${encodeURIComponent(mail.text)}`;
-        if (full.length < 1900) location.href = full;
-        else { await copyEmail(mail); location.href = head; toast("Email app opened. The text is copied: paste it into the message."); }
-      } }, "Open in email app"),
-      h("button", { class: "btn ghost", onclick: openSettings }, "Email settings")),
-    h("h3", {}, "Subject"), h("div", { class: "preview" }, mail.subject),
-    h("h3", {}, "Message"), h("div", { class: "preview", style: "max-height:none" }, mail.text));
-  el.hidden = false; $("#scrim").hidden = false; el.scrollTop = 0; el.focus();
-}
-function renderTray() {
-  const t = $("#tray");
-  t.hidden = !picked.size;
-  if (!picked.size) return;
-  put(t, h("b", {}, `${picked.size} selected`),
-    h("button", { class: "btn small", onclick: () => openEmail([...picked.values()]) }, "Prepare email"),
-    h("button", { class: "btn small ghost", onclick: () => { picked.clear(); renderList(); renderTray(); } }, "Clear"));
-}
 
 // ---------- settings ----------
 function openSettings() {
@@ -533,16 +467,6 @@ function openSettings() {
       sw("hideRead", "Hide stories I've opened")),
     group("Reading", null,
       sw("newTab", "Open articles in a new tab")),
-    group("Email", "Used by Email brief and by the envelope on each story.",
-      txt("mailTo", "Send to", "One or more addresses, separated by commas. Stays on this device.", "name@company.com"),
-      txt("mailCc", "Cc", null, ""),
-      txt("mailSubject", "Subject", "{date} and {count} are filled in for you.", ""),
-      txt("mailGreeting", "Opening lines", null, "", true),
-      txt("mailSignoff", "Sign-off", "Add your name and title here.", "", true),
-      sel("mailCount", "Stories in the quick brief", [[5, "Top 5"], [10, "Top 10"], [15, "Top 15"], [20, "Top 20"]], "Follows the filters you have on."),
-      sw("mailBriefs", "Include summaries"),
-      sw("mailSource", "Name the outlet"),
-      sw("mailGroup", "Group by market")),
     group("Your data", "Views, saved stories and settings live in this browser only.",
       h("div", { class: "set-actions" },
         h("button", { class: "btn line", onclick: () => { const { _wc, _wco, _ms, _mw, ...clean } = prefs; const blob = new Blob([JSON.stringify({ prefs: clean, views, saved }, null, 2)], { type: "application/json" }); const a = h("a", { href: URL.createObjectURL(blob), download: "windbrief-backup.json" }); a.click(); URL.revokeObjectURL(a.href); } }, "Download backup"),
