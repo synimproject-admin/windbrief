@@ -28,6 +28,8 @@ const PREF_DEFAULTS = {
   startTab: "brief", startRange: 24, startWith: "last", topN: 30, refreshMin: 10,
   hideMarkets: [], watchCountries: "", watchCompanies: "", mutedSources: "", mutedWords: "", minScore: 0,
   newTab: true, hideRead: false, trLang: "en",
+  accent: "teal", heads: "serif", weights: {}, fresh: 0.25, favBoost: 18, hiWords: "",
+  notify: true, notifyOnly: "all", tabBadge: true, sigLevel: 2, sigTeaser: true,
 };
 let prefs = { ...PREF_DEFAULTS, ...store.get("prefs", {}) };
 const listOf = (str) => String(str ?? "").split(/[,;\n]/).map((x) => x.trim().toLowerCase()).filter(Boolean);
@@ -40,7 +42,15 @@ function applyPrefs() {
   for (const b of document.querySelectorAll(".tabs button[data-tab]")) b.hidden = (prefs.hideTabs ?? []).includes(b.dataset.tab);
   prefs._wc = listOf(prefs.watchCountries); prefs._wco = listOf(prefs.watchCompanies);
   prefs._ms = listOf(prefs.mutedSources); prefs._mw = listOf(prefs.mutedWords);
+  prefs.accent === "teal" ? delete r.dataset.accent : (r.dataset.accent = prefs.accent);
+  prefs.heads === "serif" ? delete r.dataset.heads : (r.dataset.heads = prefs.heads);
+  const hw = listOf(prefs.hiWords).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  prefs._hi = hw.length ? new RegExp(`(${hw.join("|")})`, "gi") : null;
+  prefs.weights ??= {};
 }
+const cleanPrefs = () => Object.fromEntries(Object.entries(prefs).filter(([k]) => !k.startsWith("_")));
+// Headline with the reader's own highlight words marked.
+const titleOf = (t) => (prefs._hi ? t.split(prefs._hi).map((part, i) => (i % 2 ? h("mark", {}, part) : part)) : t);
 const onWatch = (it) => (it.countries ?? []).some((c) => prefs._wc.includes(c.toLowerCase())) || (it.companies ?? []).some((c) => prefs._wco.includes(c.toLowerCase())) || (prefs._wco.length && prefs._wco.some((w) => it.title.toLowerCase().includes(w)));
 const allowed = (it) => !prefs.hideMarkets.includes(it.segment) && it.score >= prefs.minScore && !prefs._ms.includes(it.source.toLowerCase()) && !prefs._mw.some((w) => it.title.toLowerCase().includes(w));
 const safeUrl = (u) => (/^https?:\/\//i.test(u ?? "") ? u : "#");
@@ -67,6 +77,7 @@ const DEFAULT_VIEWS = [
   { name: "Policy & auctions", f: { topic: ["Policy & regulation", "Auctions & tenders"] } },
   { name: "Europe wind", f: { segment: WIND, region: ["Europe"] } },
 ];
+const TAB_NAMES = [["brief", "Top stories"], ["latest", "Latest"], ["signals", "Signals"], ["policy", "Policy & law"], ["ministries", "Ministries"], ["grids", "Grids"], ["electrification", "Electrification"], ["auctions", "Auctions"], ["map", "Map"], ["saved", "Saved"]];
 const POLICY = ["Policy & regulation", "Auctions & tenders", "Legal & permitting"];
 const hay = (it) => `${it.title} ${it.brief ?? ""}`;
 // Desks: tabs that each follow one subject across every market.
@@ -99,7 +110,7 @@ function encodeState() {
 }
 function decodeState(str) {
   const p = new URLSearchParams(str);
-  state.tab = ["brief", "latest", "policy", "ministries", "grids", "electrification", "map", "saved"].includes(p.get("tab")) ? p.get("tab") : "brief";
+  state.tab = TAB_NAMES.some(([k]) => k === p.get("tab")) ? p.get("tab") : "brief";
   state.range = [24, 48, 168].includes(+p.get("range")) ? +p.get("range") : 24;
   state.q = p.get("q") ?? "";
   state.f = {};
@@ -115,7 +126,7 @@ const activeCount = () => FACETS.reduce((n, { key }) => n + (state.f[key]?.lengt
 
 // ---------- filtering ----------
 const ageH = (it) => (Date.now() - Date.parse(it.date)) / 36e5;
-const eff = (it) => it.score + Math.min(24, 5 * ((it.n ?? 1) - 1)) - Math.min(ageH(it), 72) * 0.25 + (onWatch(it) ? 18 : 0);
+const eff = (it) => it.score + Math.min(24, 5 * ((it.n ?? 1) - 1)) - Math.min(ageH(it), 72) * prefs.fresh + (onWatch(it) ? prefs.favBoost : 0) + 14 * ((prefs.weights[it.topic] ?? 0) + (prefs.weights[it.segment] ?? 0));
 function matches(it, skip) {
   if (state.tab !== "saved" && (ageH(it) > state.range || (prefs.hideRead && read.has(it.id)))) return false;
   if (state.q) {
@@ -220,7 +231,7 @@ const isFav = (c) => prefs._wc.includes(c.toLowerCase());
 function toggleFav(c) {
   const list = favs(), on = isFav(c);
   prefs.watchCountries = (on ? list.filter((x) => x.toLowerCase() !== c.toLowerCase()) : [...list, c]).join(", ");
-  const { _wc, _wco, _ms, _mw, ...clean } = prefs; store.set("prefs", clean); applyPrefs(); render();
+  store.set("prefs", cleanPrefs()); applyPrefs(); render();
   toast(on ? `${c} removed from your favourites.` : `${c} added to your favourites. Its stories now rank higher.`);
 }
 const placeOf = (it) => ((it.countries ?? []).length ? it.countries.slice(0, 3).join(" · ") : it.region && it.region !== "Global" ? it.region : "International");
@@ -271,7 +282,7 @@ function storyRow(it, i) {
       !ranked ? h("div", { class: "when" + hot }, ago(it.date)) : null),
     h("div", {},
       kicker(it),
-      h("h3", {}, h("a", { href: safeUrl(it.url), onclick: (e) => { if (e.metaKey || e.ctrlKey) return markRead(it); e.preventDefault(); openDetail(it); }, onauxclick: () => markRead(it) }, it.title)),
+      h("h3", {}, h("a", { href: safeUrl(it.url), onclick: (e) => { if (e.metaKey || e.ctrlKey) return markRead(it); e.preventDefault(); openDetail(it); }, onauxclick: () => markRead(it) }, titleOf(it.title))),
       it.brief ? h("p", { class: "brief" }, it.brief) : null,
       h("div", { class: "meta" },
         h("span", { class: "src" }, srcName(it)),
@@ -304,8 +315,9 @@ function renderList() {
   $("#bigmap").hidden = state.tab !== "map";
   const cur = document.querySelector('.tabs [aria-selected="true"]'), strip = cur?.parentElement;
   if (cur && strip.scrollWidth > strip.clientWidth) strip.scrollTo({ left: cur.offsetLeft - strip.clientWidth / 2 + cur.offsetWidth / 2, behavior: "smooth" });
-  document.documentElement.dataset.view = state.tab === "auctions" ? "auctions" : "";
+  document.documentElement.dataset.view = state.tab === "auctions" || state.tab === "signals" ? state.tab : "";
   if (state.tab === "auctions") { $("#more").hidden = true; return renderAuctions(); }
+  if (state.tab === "signals") { $("#more").hidden = true; return renderSignals(); }
   if (state.tab === "map") { $("#more").hidden = true; return renderBigMap(all); }
   if (!all.length) {
     const empty = state.tab === "saved" && !activeCount()
@@ -330,7 +342,14 @@ function glance(all) {
   const row = (label, list, key) => list.length ? h("p", {}, h("span", { class: "gl" }, label), list.slice(0, 4).flatMap(([n, c], j) => [j ? ", " : null, h("button", { onclick: () => setOnly(key, n) }, n), h("i", {}, ` ${c}`)])) : null;
   return h("li", { class: "glance" },
     h("div", { class: "figs" }, fig(String(all.length), all.length === 1 ? "story" : "stories"), fig(String(places.length), "countries"), mw ? fig(mw >= 1000 ? `${(mw / 1000).toFixed(1)} GW` : `${Math.round(mw)} MW`, "in named projects") : null),
-    h("div", { class: "rows" }, favs().length ? h("p", {}, h("span", { class: "gl" }, "Favourites"), favs().flatMap((c, j) => [j ? ", " : null, h("button", { onclick: () => openCountry(c) }, `★ ${c}`), h("i", {}, ` ${all.filter((it) => (it.countries ?? []).some((x) => x.toLowerCase() === c.toLowerCase())).length}`)])) : null, row("Most active", places, "country"), row("Mostly about", topics, "topic"), row("In the news", firms, "company")));
+    h("div", { class: "rows" }, favs().length ? h("p", {}, h("span", { class: "gl" }, "Favourites"), favs().flatMap((c, j) => [j ? ", " : null, h("button", { onclick: () => openCountry(c) }, `★ ${c}`), h("i", {}, ` ${all.filter((it) => (it.countries ?? []).some((x) => x.toLowerCase() === c.toLowerCase())).length}`)])) : null, row("Most active", places, "country"), row("Mostly about", topics, "topic"), row("In the news", firms, "company"), teaser()));
+}
+
+// One line on the front page that points at the Signals tab.
+function teaser() {
+  if (!prefs.sigTeaser || (prefs.hideTabs ?? []).includes("signals")) return null;
+  const top = signals().spikes.slice(0, 3);
+  return top.length ? h("p", { class: "sig-tease" }, h("span", { class: "gl" }, "Unusual today"), top.flatMap((x, j) => [j ? ", " : null, h("button", { onclick: () => { state.tab = "signals"; render(); scrollTo({ top: 0 }); } }, x.name), h("i", {}, ` ×${x.ratio >= 10 ? Math.round(x.ratio) : x.ratio.toFixed(1)}`)])) : null;
 }
 
 let offline = false;
@@ -422,7 +441,7 @@ async function openDetail(it) {
     h("div", { class: "cta" },
       h("a", { class: it.lang ? "btn line" : "btn", href: safeUrl(it.url), target: "_blank", rel: "noopener", onclick: () => markRead(it) }, "Open original", svg(ICON.arrow)),
       trUrl(it.url) ? h("a", { class: it.lang ? "btn" : "btn line", id: "trBtn", href: trUrl(it.url), target: "_blank", rel: "noopener", onclick: () => markRead(it) }, "Translate") : h("span", { class: "btn line off", title: "The publisher link for this story is still being resolved. Try again in half an hour." }, "Translate soon"),
-      h("select", { class: "tr-lang", "aria-label": "Translate to", onchange: (e) => { prefs.trLang = e.target.value; const { _wc, _wco, _ms, _mw, ...clean } = prefs; store.set("prefs", clean); const b = $("#trBtn"); if (b) b.href = trUrl(it.url); render(); } }, TR_LANGS.map(([v, n]) => h("option", { value: v, selected: v === (prefs.trLang || "en") ? "" : null }, n))),
+      h("select", { class: "tr-lang", "aria-label": "Translate to", onchange: (e) => { prefs.trLang = e.target.value; store.set("prefs", cleanPrefs()); const b = $("#trBtn"); if (b) b.href = trUrl(it.url); render(); } }, TR_LANGS.map(([v, n]) => h("option", { value: v, selected: v === (prefs.trLang || "en") ? "" : null }, n))),
       h("button", { class: "btn line", onclick: () => openGallery(it) }, "Gallery"),
       h("details", { class: "menu" }, h("summary", { class: "btn line" }, "Share"),
         h("div", { class: "menu-items" },
@@ -546,7 +565,8 @@ async function renderBigMap(all) {
 }
 
 // ---------- data ----------
-let lastLoad = 0;
+let lastLoad = 0, pendingNew = 0;
+document.addEventListener("visibilitychange", () => { if (!document.hidden && pendingNew) { pendingNew = 0; document.title = "WindBrief"; } });
 async function load(manual) {
   lastLoad = Date.now();
   const btn = $("#refresh");
@@ -559,7 +579,9 @@ async function load(manual) {
     const had = new Set(data.items.map((it) => it.id)), added = had.size ? next.items.filter((it) => !had.has(it.id)).length : 0;
     if (added) for (const it of next.items) if (!had.has(it.id)) justIn.add(it.id);
     data = next; offline = false;
-    if (added && !manual) toast(`${added} new ${added === 1 ? "story" : "stories"} just in`, true);
+    const mine = prefs.notifyOnly === "fav" ? next.items.filter((it) => !had.has(it.id) && onWatch(it)).length : added;
+    if (mine && !manual && prefs.notify) toast(prefs.notifyOnly === "fav" ? `${mine} new on your favourites` : `${added} new ${added === 1 ? "story" : "stories"} just in`, true);
+    if (prefs.tabBadge && added && document.hidden) { pendingNew += added; document.title = `(${pendingNew}) WindBrief`; }
     if (manual && added) toast(`${added} new ${added === 1 ? "story" : "stories"} just in`, true);
     else if (manual) toast(changed ? (added ? "" : "Updated to the latest edition.") : (Date.now() - Date.parse(next.generated) < 36e5 ? `Up to date. Last edition ${ago(next.generated)} ago; sources are re-read every 15 minutes.` : `No newer edition yet. The last one is from ${ago(next.generated)} ago.`));
     // A publisher's own tagline is not a summary of the story.
@@ -684,6 +706,67 @@ function openDraft() {
 // ---------- auctions ----------
 const A_STAGES = [["Open", "Open now"], ["Result", "Results"], ["Planned", "Planned"], ["Halted", "Halted"], ["Rules", "Rule changes"], ["News", "Other news"]];
 const aState = { stage: "", wind: false };
+// ---------- signals ----------
+// What stands out today, measured against each name's own recent record in the feed.
+function signals() {
+  const stamp = [data.generated, prefs.sigLevel, prefs.hideMarkets, prefs.minScore, prefs.fresh, JSON.stringify(prefs.weights)].join("|");
+  if (signals.at === stamp) return signals.out;
+  const items = data.items.filter(allowed), H = 36e5, now = Date.now();
+  const span = Math.min(7, Math.max(...items.map((it) => (now - Date.parse(it.date)) / 864e5), 0)), base = Math.max(1, Math.min(6, Math.floor(span) - 1));
+  const dims = [["country", "Country", (it) => it.countries ?? []], ["company", "Company", (it) => it.companies ?? []], ["topic", "Topic", (it) => (it.topic && it.topic !== "Other" ? [it.topic] : [])]];
+  const spikes = [], fresh = [], quiet = [];
+  for (const [key, kind, get] of dims) {
+    const m = new Map();
+    for (const it of items) {
+      const a = (now - Date.parse(it.date)) / H;
+      for (const v of get(it)) {
+        const e = m.get(v) ?? m.set(v, { name: v, key, kind, today: 0, prev: 0, two: 0, old: 0, lead: null, recent: null, last: null }).get(v);
+        if (a < 24) { e.today++; if (!e.lead || eff(it) > eff(e.lead)) e.lead = it; } else e.prev++;
+        if (a < 48) { e.two++; if (!e.recent || eff(it) > eff(e.recent)) e.recent = it; } else { e.old++; if (!e.last || it.date > e.last.date) e.last = it; }
+      }
+    }
+    for (const e of m.values()) {
+      e.usual = e.prev / base; e.ratio = e.today / Math.max(e.usual, 0.5);
+      if (e.today >= 3 && e.prev > 0 && e.ratio >= prefs.sigLevel) spikes.push(e);
+      if (key !== "topic" && e.old === 0 && e.two >= 2 && span > 3) fresh.push(e);
+      if (key !== "topic" && e.two === 0 && e.old >= 6) quiet.push(e);
+    }
+  }
+  spikes.sort((a, b) => b.ratio * Math.log2(b.today + 1) - a.ratio * Math.log2(a.today + 1));
+  fresh.sort((a, b) => b.two - a.two); quiet.sort((a, b) => b.old - a.old);
+  const seen = new Set(), big = [];
+  for (const it of items.filter((x) => (now - Date.parse(x.date)) / H < 24 && mwOf(x) >= 100 && mwOf(x) <= 20000).sort((a, b) => mwOf(b) - mwOf(a))) { const k = it.facts?.project ?? it.title.slice(0, 30); if (!seen.has(k)) { seen.add(k); big.push(it); } }
+  signals.at = stamp;
+  return (signals.out = { spikes: spikes.slice(0, 10), fresh: fresh.slice(0, 8), quiet: quiet.slice(0, 8), big: big.slice(0, 6), base });
+}
+function renderSignals() {
+  const s = signals(), n = s.spikes.length + s.fresh.length + s.quiet.length + s.big.length;
+  $("#status").textContent = `What stands out today. Each country, company and topic is measured against its own last ${s.base} ${s.base === 1 ? "day" : "days"} in the feed.`;
+  const go = (e, range) => { state.f = { [e.key]: [e.name] }; state.q = ""; state.tab = "latest"; state.range = range; state.limit = prefs.topN; render(); scrollTo({ top: 0 }); };
+  const name = (e, range) => h("button", { class: "sg-name", title: `See the stories on ${e.name}`, onclick: () => go(e, range) }, e.key === "country" && isFav(e.name) ? "★ " : null, e.name);
+  const shown = new Set();
+  const story = (it) => (it && !shown.has(it.id) && shown.add(it.id) ? h("a", { class: "sg-story", href: safeUrl(it.url), onclick: (ev) => { if (ev.metaKey || ev.ctrlKey) return; ev.preventDefault(); openDetail(it); } }, titleOf(it.title)) : null);
+  const usual = (e) => (e.usual >= 1 ? `usually ${Math.round(e.usual)} a day` : "usually under 1 a day");
+  const block = (title, about, rows) => (rows.length ? h("section", { class: "sg-block" }, h("h3", {}, title), h("p", { class: "sg-about" }, about), h("div", { class: "sg-rows" }, rows)) : null);
+  const max = Math.max(...s.spikes.map((e) => e.today), 1);
+  $("#list").replaceChildren(h("li", { class: "signals" },
+    !n ? h("div", { class: "empty" }, h("h3", {}, "Nothing out of the ordinary"), h("p", {}, "Coverage today is in line with the last few days. Signals appear here when a country, company or topic breaks its own pattern.")) : null,
+    block("Unusually busy", "Far more coverage in the last 24 hours than is normal for them.", s.spikes.map((e) => h("div", { class: "sg-row" },
+      h("div", { class: "sg-x" }, `×${e.ratio >= 10 ? Math.round(e.ratio) : e.ratio.toFixed(1)}`),
+      h("div", { class: "sg-main" }, h("div", { class: "sg-head" }, name(e, 24), h("span", { class: "sg-kind" }, e.kind)),
+        h("div", { class: "sg-bar", "aria-hidden": "true" }, h("i", { style: `width:${Math.max(4, (e.today / max) * 100)}%` }), h("b", { style: `left:${Math.min(100, (e.usual / max) * 100)}%` })),
+        h("p", { class: "sg-num" }, h("b", {}, `${e.today} stories today`), ` · ${usual(e)}`), story(e.lead))))),
+    block("New on the radar", "In the news in the last 48 hours after nothing at all earlier in the week.", s.fresh.map((e) => h("div", { class: "sg-row" },
+      h("div", { class: "sg-x new" }, "New"),
+      h("div", { class: "sg-main" }, h("div", { class: "sg-head" }, name(e, 48), h("span", { class: "sg-kind" }, e.kind)), h("p", { class: "sg-num" }, h("b", {}, `${e.two} stories`), " in 48 hours"), story(e.recent))))),
+    block("Biggest numbers today", "The largest capacities named in today's headlines.", s.big.map((it) => h("div", { class: "sg-row" },
+      h("div", { class: "sg-x cap" }, fmtCap(mwOf(it))),
+      h("div", { class: "sg-main" }, h("div", { class: "sg-head" }, h("span", { class: "sg-where" }, placeOf(it)), h("span", { class: "sg-kind" }, it.segment)), story(it))))),
+    block("Gone quiet", "Regularly in the news earlier in the week, silent for the last 48 hours.", s.quiet.map((e) => h("div", { class: "sg-row" },
+      h("div", { class: "sg-x off" }, "0"),
+      h("div", { class: "sg-main" }, h("div", { class: "sg-head" }, name(e, 168), h("span", { class: "sg-kind" }, e.kind)), h("p", { class: "sg-num" }, h("b", {}, `${e.old} stories`), ` earlier this week · last one ${e.last ? ago(e.last.date) : "days"} ago`)))))));
+}
+
 function renderAuctions() {
   const q = state.q.toLowerCase(), pickC = state.f.country ?? [], pickR = state.f.region ?? [];
   const all = (data.auctions ?? []).filter((a) =>
@@ -959,37 +1042,66 @@ function openSettings() {
   lastFocus = document.activeElement;
   const el = $("#detail");
   el.classList.add("settings");
-  const save = (k, v) => { prefs[k] = v; const { _wc, _wco, _ms, _mw, ...clean } = prefs; store.set("prefs", clean); applyPrefs(); state.limit = prefs.topN; render(); };
+  const save = (k, v) => { prefs[k] = v; store.set("prefs", cleanPrefs()); applyPrefs(); state.limit = prefs.topN; render(); };
   const sel = (k, label, opts, hint) => h("div", { class: "set" }, h("label", { for: "p-" + k }, label, hint ? h("small", {}, hint) : null),
     h("select", { id: "p-" + k, onchange: (e) => save(k, typeof PREF_DEFAULTS[k] === "number" ? +e.target.value : e.target.value) }, opts.map(([v, t]) => h("option", { value: v, selected: String(prefs[k]) === String(v) }, t))));
   const sw = (k, label, hint) => { const b = h("button", { class: "switch", role: "switch", "aria-checked": String(!!prefs[k]), "aria-label": label, onclick: () => { save(k, !prefs[k]); b.setAttribute("aria-checked", String(prefs[k])); } }); return h("div", { class: "set" }, h("div", { class: "lab" }, label, hint ? h("small", {}, hint) : null), b); };
   const txt = (k, label, hint, ph, area) => h("div", { class: "set wide" }, h("label", { for: "p-" + k }, label, hint ? h("small", {}, hint) : null),
     area ? h("textarea", { id: "p-" + k, placeholder: ph, onchange: (e) => save(k, e.target.value) }, prefs[k]) : h("input", { id: "p-" + k, type: "text", value: prefs[k], placeholder: ph, onchange: (e) => save(k, e.target.value) }));
-  const group = (title, hint, ...rows) => h("section", { class: "set-group" }, h("h3", {}, title), hint ? h("p", {}, hint) : null, rows);
-  const markets = FACETS[0].order;
+  const gid = (t) => "sg-" + t.toLowerCase().replace(/[^a-z]+/g, "-");
+  const groups = [];
+  const group = (title, hint, ...rows) => { groups.push(title); return h("section", { class: "set-group", id: gid(title) }, h("h3", {}, title), hint ? h("p", {}, hint) : null, rows); };
+  const markets = FACETS[0].order, topics = FACETS[1].order.filter((t) => t !== "Other");
+  // More / less of a subject: one tap raises it, a second lowers it, a third puts it back.
+  const weigh = (label, names) => h("div", { class: "set wide" }, h("div", { class: "lab" }, label, h("small", {}, "Tap once for more, twice for less, three times to reset.")), h("div", { class: "checks" }, names.map((n) => { const b = h("button", { class: "chip weigh", onclick: () => { const w = { ...prefs.weights }, cur = w[n] ?? 0; cur === 0 ? (w[n] = 1) : cur === 1 ? (w[n] = -1) : delete w[n]; save("weights", w); paint(); } }); const paint = () => { const v = prefs.weights[n] ?? 0; b.dataset.w = v; b.replaceChildren(v > 0 ? "↑ " : v < 0 ? "↓ " : "", n); b.title = v > 0 ? "Ranked higher" : v < 0 ? "Ranked lower" : "Normal"; }; paint(); return b; })));
+  const PROFILES = [
+    ["Offshore developer", { "Offshore wind": 1, "Floating wind": 1, "Auctions & tenders": 1, "Projects & construction": 1, "Legal & permitting": 1, Solar: -1, Hydrogen: -1 }],
+    ["Policy & auctions desk", { "Policy & regulation": 1, "Auctions & tenders": 1, "Legal & permitting": 1, "Corporate & earnings": -1, "Technology & turbines": -1 }],
+    ["Turbines & supply chain", { "Technology & turbines": 1, "Supply chain & manufacturing": 1, "Onshore wind": 1, "Offshore wind": 1, "Policy & regulation": -1 }],
+    ["Deals & finance", { "Finance & deals": 1, "Corporate & earnings": 1, "Auctions & tenders": 1, "Environment & community": -1, "Research & data": -1 }],
+    ["Balanced", {}],
+  ];
+  const sameW = (a) => JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(prefs.weights).sort());
+  const ACCENTS = [["teal", "Teal"], ["blue", "Blue"], ["green", "Green"], ["violet", "Violet"], ["amber", "Amber"], ["rose", "Rose"]];
+  const swatches = h("div", { class: "set" }, h("div", { class: "lab" }, "Accent colour"), h("div", { class: "swatches" }, ACCENTS.map(([k, t]) => h("button", { class: "swatch", "data-c": k, title: t, "aria-label": t, "aria-pressed": String(prefs.accent === k), onclick: (e) => { const me = e.currentTarget; save("accent", k); for (const x of swatches.querySelectorAll(".swatch")) x.setAttribute("aria-pressed", String(x === me)); } }))));
   put(el,
     h("div", { class: "detail-top" }, h("span", {}, "Saved on this device"), h("button", { class: "icon-btn", "aria-label": "Close settings", onclick: closeDetail }, svg(ICON.close))),
     h("h2", {}, "Settings"),
+    h("nav", { class: "set-nav", "aria-label": "Settings sections" }),
+    group("Your profile", "One tap sets what ranks higher and lower. Fine-tune it below; nothing is hidden.",
+      h("div", { class: "set wide" }, h("div", { class: "checks profiles" }, PROFILES.map(([t, w]) => h("button", { class: "chip", "aria-pressed": String(sameW(w)), onclick: () => { save("weights", { ...w }); const top = el.scrollTop; openSettings(); el.scrollTop = top; toast(`Profile set: ${t}.`); } }, t)))),
+      weigh("Topics", topics), weigh("Markets", markets),
+      sel("fresh", "When ranking, prefer", [[0.08, "The biggest stories, even a day old"], [0.25, "A balance of both"], [0.6, "The newest stories"]]),
+      sel("favBoost", "Favourites", [[0, "Mark them, do not move them"], [18, "Rank them higher"], [45, "Always near the top"]], "Your starred countries and companies.")),
     group("Appearance", null,
+      swatches,
+      sel("heads", "Headlines", [["serif", "Newspaper serif"], ["sans", "Clean sans"]]),
       sel("theme", "Theme", [["system", "Match my device"], ["light", "Light"], ["dark", "Dark"]]),
       sel("size", "Text size", [["compact", "Small"], ["normal", "Standard"], ["large", "Large"]]),
       sel("density", "Spacing", [["comfortable", "Comfortable"], ["compact", "Compact, more stories per screen"]]),
       sw("briefs", "Show summaries", "The one-line brief under each headline.")),
     group("What is on screen", "Switch off what you do not use. Top stories always stays.",
-      h("div", { class: "set wide" }, h("div", { class: "lab" }, "Tabs to show"), h("div", { class: "checks" }, [["latest", "Latest"], ["policy", "Policy & law"], ["ministries", "Ministries"], ["grids", "Grids"], ["electrification", "Electrification"], ["auctions", "Auctions"], ["map", "Map"], ["saved", "Saved"]].map(([k, t]) => { const b = h("button", { class: "chip", "aria-pressed": String(!prefs.hideTabs.includes(k)), onclick: () => { const on = prefs.hideTabs.includes(k); save("hideTabs", on ? prefs.hideTabs.filter((x) => x !== k) : [...prefs.hideTabs, k]); b.setAttribute("aria-pressed", String(on)); if (!on && state.tab === k) { state.tab = "brief"; render(); } } }, t); return b; }))),
+      h("div", { class: "set wide" }, h("div", { class: "lab" }, "Tabs to show"), h("div", { class: "checks" }, TAB_NAMES.filter(([k]) => k !== "brief").map(([k, t]) => { const b = h("button", { class: "chip", "aria-pressed": String(!prefs.hideTabs.includes(k)), onclick: () => { const on = prefs.hideTabs.includes(k); save("hideTabs", on ? prefs.hideTabs.filter((x) => x !== k) : [...prefs.hideTabs, k]); b.setAttribute("aria-pressed", String(on)); if (!on && state.tab === k) { state.tab = "brief"; render(); } } }, t); return b; }))),
       sw("glance", "Figures at the top", "Stories, countries and megawatts for what is on screen."),
       sw("where", "Country above each headline"),
       sw("thumbs", "Pictures in the list"),
       sw("rowLinks", "Open original and Translate under each story", "They are always inside the story sheet.")),
     group("Your briefing", "What you see when you open WindBrief.",
       sel("startWith", "Open with", [["last", "Where I left off"], ["clean", "Everything, no filters"], ...views.map((v) => [v.name, `My view: ${v.name}`])]),
-      sel("startTab", "First list", [["brief", "Top stories"], ["latest", "Latest"]], "Used when not opening where you left off."),
+      sel("startTab", "First list", TAB_NAMES.filter(([k]) => k !== "saved"), "Used when not opening where you left off."),
       sel("startRange", "Time range", [[24, "Last 24 hours"], [48, "Last 48 hours"], [168, "Last 7 days"]]),
       sel("topN", "Stories in the top list", [[10, "10"], [20, "20"], [30, "30"], [50, "50"]]),
       sel("refreshMin", "Check for new stories", [[5, "Every 5 minutes"], [10, "Every 10 minutes"], [30, "Every 30 minutes"], [0, "Only when I press Refresh"]])),
+    group("Alerts & signals", "How WindBrief tells you something has happened.",
+      sw("notify", "Green notice when stories arrive"),
+      sel("notifyOnly", "Notify me about", [["all", "Every new story"], ["fav", "Only my favourites"]]),
+      sw("tabBadge", "Count new stories in the browser tab", "Shown while WindBrief is open in the background."),
+      sel("sigLevel", "Signals sensitivity", [[1.5, "Show more: 1.5 times the usual"], [2, "Standard: twice the usual"], [3, "Only strong ones: three times"]], "How far above normal a name must be to appear in Signals."),
+      sw("sigTeaser", "Unusual today, on the front page", "One line in the figures at the top.")),
     group("Favourites", "Stories about these rank higher and carry a mark. You can also add a country from its brief: click the country above any headline.",
       txt("watchCountries", "Countries", "Separate with commas.", "United Kingdom, Taiwan, Poland"),
-      txt("watchCompanies", "Companies and projects", "Also matched against headlines.", "Ørsted, Vestas, Hornsea")),
+      txt("watchCompanies", "Companies and projects", "Also matched against headlines.", "Ørsted, Vestas, Hornsea"),
+      txt("hiWords", "Words to highlight", "Marked in every headline, without changing the order.", "floating, CfD, repowering")),
     group("Leave out", "Hidden everywhere except Saved.",
       h("div", { class: "set wide" }, h("div", { class: "lab" }, "Markets to hide"), h("div", { class: "checks" }, markets.map((m) => { const b = h("button", { class: "chip", "aria-pressed": String(prefs.hideMarkets.includes(m)), onclick: () => { const cur = new Set(prefs.hideMarkets); cur.has(m) ? cur.delete(m) : cur.add(m); save("hideMarkets", [...cur]); b.setAttribute("aria-pressed", String(cur.has(m))); } }, m); return b; }))),
       txt("mutedSources", "Sources to mute", "Exact outlet names, separated by commas.", "Example Daily, Another Outlet"),
@@ -1001,10 +1113,11 @@ function openSettings() {
       sw("newTab", "Open articles in a new tab")),
     group("Your data", "Views, saved stories and settings live in this browser only.",
       h("div", { class: "set-actions" },
-        h("button", { class: "btn line", onclick: () => { const { _wc, _wco, _ms, _mw, ...clean } = prefs; const blob = new Blob([JSON.stringify({ prefs: clean, views, saved }, null, 2)], { type: "application/json" }); const a = h("a", { href: URL.createObjectURL(blob), download: "windbrief-backup.json" }); a.click(); URL.revokeObjectURL(a.href); } }, "Download backup"),
+        h("button", { class: "btn line", onclick: () => { const clean = cleanPrefs(); const blob = new Blob([JSON.stringify({ prefs: clean, views, saved }, null, 2)], { type: "application/json" }); const a = h("a", { href: URL.createObjectURL(blob), download: "windbrief-backup.json" }); a.click(); URL.revokeObjectURL(a.href); } }, "Download backup"),
         h("button", { class: "btn line", onclick: () => { const inp = h("input", { type: "file", accept: "application/json", onchange: async () => { try { const b = JSON.parse(await inp.files[0].text()); if (b.prefs) { prefs = { ...PREF_DEFAULTS, ...b.prefs }; store.set("prefs", b.prefs); } if (Array.isArray(b.views)) { views = b.views; store.set("views", views); } if (b.saved) { saved = b.saved; store.set("saved", saved); } applyPrefs(); render(); openSettings(); toast("Backup restored."); } catch { toast("That file isn't a WindBrief backup."); } } }); inp.click(); } }, "Restore backup"),
         h("button", { class: "btn line", onclick: () => { read = new Set(); store.set("read", []); render(); toast("Reading history cleared."); } }, "Clear reading history"),
         h("button", { class: "btn line", onclick: () => { if (!confirm("Reset all settings to their defaults? Saved stories and views are kept.")) return; prefs = { ...PREF_DEFAULTS }; store.set("prefs", {}); applyPrefs(); render(); openSettings(); } }, "Reset settings"))));
+  put($(".set-nav", el), groups.map((t) => h("button", { class: "chip", onclick: () => $("#" + gid(t), el).scrollIntoView({ behavior: "smooth", block: "start" }) }, t)));
   el.hidden = false; $("#scrim").hidden = false; el.scrollTop = 0; el.focus();
 }
 
