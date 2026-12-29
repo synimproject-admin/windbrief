@@ -88,6 +88,10 @@ function relevant(a) {
   return true;
 }
 
+// Offshore projects and gear that headlines name without saying "offshore".
+const AT_SEA = /\b(Hornsea|Dogger Bank|OranjeWind|Borssele|Hollandse Kust|IJmuiden Ver|Nederwiek|Baltic Power|Baltica|Ba[lł]tyk|He Dreiht|Borkum Riffgrund|Gode Wind|Nordseecluster|Nordlicht|Sofia|East Anglia (ONE|TWO|THREE|Hub)|Norfolk (Vanguard|Boreas)|Moray (East|West)|Seagreen|Inch Cape|Neart na Gaoithe|Berwick Bank|Rampion|Triton Knoll|Walney|Empire Wind|Revolution Wind|Sunrise Wind|Vineyard Wind|Coastal Virginia|CVOW|South Fork|Atlantic Shores|Greater Changhua|Changhua|Hai Long|Formosa [1-4]|Yunlin|Fengmiao|Saint-Brieuc|F[ée]camp|Saint-Nazaire|Noirmoutier|Thor|Kriegers Flak|Horns Rev|Anholt|Vesterhav|Bornholm Energy Island|Princess Elisabeth|Hywind|Utsira Nord|S[øo]rlige Nordsj[øo] II|Star of the South|monopiles?|jack-?up|wind turbine installation vessel|WTIV|inter-?array|export cables?|seabed leas\w+|offshore substation)\b/i;
+const ON_LAND = /\b(onshore|wind ?(farm|park|plant)s?|wind project|repower\w*|turbine (order|deal|contract|supply)s?|turbines? for|MW (of )?wind)\b/i;
+
 // ---------- clustering ----------
 const STOP = new Set("the a an and or of to in on for with at by from as is are was were be its it this that new says say said after over amid into up out not will has have had more than about against first plans plan set gets get wind energy power".split(" "));
 function tokens(title) {
@@ -260,6 +264,16 @@ async function main() {
     // Off-topic items that slipped in through a broad search.
     if (!CORE.test(`${it.title} ${it.brief ?? ""}`)) it.hidden = true;
     if (!SEGMENTS.includes(it.segment)) it.segment = "Renewables (general)";
+    if (it.cls === "kw") {
+      // A wind farm that is not at sea is on land: say so, instead of leaving it as plain "wind".
+      if (it.segment === "Wind (general)" || it.segment === "Onshore wind" || it.segment === "Renewables (general)") {
+        if (AT_SEA.test(it.title)) it.segment = "Offshore wind";
+        else if (it.segment === "Wind (general)" && ON_LAND.test(it.title) && !/\b(sea|marine|maritime|coast\w*|waters|port)\b/i.test(it.title)) it.segment = "Onshore wind";
+      }
+      // Countries named in the headline outrank any picked up from the summary.
+      const named = COUNTRY_MATCHERS.filter((m) => m.ci.test(it.title) || m.cs?.test(it.title)).map((m) => m.name);
+      if (named.length && (it.countries ?? []).some((c) => !named.includes(c))) { it.countries = named.slice(0, 4); const rs = [...new Set(named.map(regionOf))]; it.region = rs.length === 1 ? rs[0] : "Global"; }
+    }
     if (!TOPICS.includes(it.topic)) it.topic = "Other";
     it.countries = [...new Set((it.countries ?? []).filter((c) => COUNTRIES[c]))].slice(0, 5);
     // No country in the headline: fall back to the project record, the summary,
@@ -294,6 +308,8 @@ async function main() {
       if (sim < 0.56) return false;
       if (sim >= 0.62 && (f >= 1 || c >= 1 || r >= 2)) return true;
     }
+    // Three uncommon names in common, in the same country, is the same affair whatever the wording.
+    if (r >= 3 && k >= 1 && (sim === null || sim >= 0.4)) return true;
     if (r >= 1 && w >= 3 && c >= 1) return true;
     return (f >= 1 && (r >= 1 || c >= 1)) || (f >= 1 && k >= 1 && a.segment === b.segment && w >= 2) || (r >= 2 && w >= 3 && c >= 1) || (r >= 2 && w >= 4 && k >= 1);
   };

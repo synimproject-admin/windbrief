@@ -716,3 +716,15 @@ mark { background: color-mix(in oklch, var(--gold) 30%, transparent); color: inh
 .leaflet-control-layers-expanded { padding: 0.55rem 0.8rem 0.55rem 0.7rem; }
 .leaflet-control-layers label { margin: 0.15rem 0; cursor: pointer; }
 .leaflet-control-layers-selector { accent-color: var(--accent); margin-right: 0.4rem; }
+
+/* Closed rows: headline, country, source and time only. */
+.story .x.tags { display: contents; }
+.story:not(.open) .x, .story:not(.open) .brief, .story:not(.open) .thumb { display: none; }
+.story:not(.open) { padding-block: 0.6rem 0.65rem; }
+.story:not(.open) h3, .story.lead:not(.open) h3 { font-size: 1.08rem; line-height: 1.28; letter-spacing: -0.008em; text-wrap: pretty; }
+.story:not(.open) .meta { margin-top: 0.25rem; }
+.story:not(.open) .rank { font-size: 1.05rem; }
+.story .fold svg { transition: transform 0.25s var(--ease); }
+.story.open .fold svg { transform: rotate(180deg); }
+.exports { display: flex; align-items: center; gap: 1.1rem; flex-wrap: wrap; }
+@media (max-width: 60rem) { .story:not(.open) h3, .story.lead:not(.open) h3 { font-size: 1rem; } .story:not(.open) .acts { grid-column: 3; grid-row: 1; padding: 0 0 0 0.5rem; margin: 0 -0.4rem 0 0; flex-direction: column; } .story:not(.open) { grid-template-columns: 1.7rem minmax(0, 1fr) auto; } }

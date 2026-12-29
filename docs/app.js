@@ -17,7 +17,7 @@ const svg = (d, extra = "") => {
   t.innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"${extra}/></svg>`;
   return t.content.firstChild;
 };
-const ICON = { mail: "M3 5.5h14v9H3zM3.5 6l6.5 5 6.5-5", star: "M10 2.8l2.2 4.6 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5L2.8 8.1l5-.7z", arrow: "M4 10h12M11 5l5 5-5 5", close: "M5 5l10 10M15 5L5 15" };
+const ICON = { mail: "M3 5.5h14v9H3zM3.5 6l6.5 5 6.5-5", star: "M10 2.8l2.2 4.6 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5L2.8 8.1l5-.7z", arrow: "M4 10h12M11 5l5 5-5 5", chev: "M5 7.5l5 5 5-5", close: "M5 5l10 10M15 5L5 15" };
 const store = {
   get: (k, d) => { try { return JSON.parse(localStorage.getItem("wb." + k)) ?? d; } catch { return d; } },
   set: (k, v) => { try { localStorage.setItem("wb." + k, JSON.stringify(v)); } catch {} },
@@ -29,7 +29,7 @@ const PREF_DEFAULTS = {
   hideMarkets: [], watchCountries: "", watchCompanies: "", mutedSources: "", mutedWords: "", minScore: 0,
   newTab: true, hideRead: false, trLang: "en",
   accent: "teal", heads: "serif", weights: {}, fresh: 0.25, favBoost: 18, hiWords: "",
-  notify: true, notifyOnly: "all", tabBadge: true, sigLevel: 2, sigTeaser: true,
+  rows: "closed", notify: true, notifyOnly: "all", tabBadge: true, sigLevel: 2, sigTeaser: true,
 };
 let prefs = { ...PREF_DEFAULTS, ...store.get("prefs", {}) };
 const listOf = (str) => String(str ?? "").split(/[,;\n]/).map((x) => x.trim().toLowerCase()).filter(Boolean);
@@ -142,9 +142,22 @@ function matches(it, skip) {
   return true;
 }
 const pool = () => (state.tab === "saved" ? Object.values(saved) : data.items.filter(allowed));
+// One country should not fill the front page: each further story from it has to clear a higher bar.
+function spread(list) {
+  const head = list.slice(0, 160).map((it) => ({ it, e: eff(it) })), seen = new Map(), out = [];
+  while (head.length) {
+    let best = 0, bv = -Infinity;
+    for (let i = 0; i < head.length; i++) { const c = head[i].it.countries?.[0], v = head[i].e - Math.min(24, 7 * (seen.get(c) ?? 0)); if (v > bv) { bv = v; best = i; } if (head[i].e <= bv) break; }
+    const [p] = head.splice(best, 1), c = p.it.countries?.[0];
+    if (c) seen.set(c, (seen.get(c) ?? 0) + 1);
+    out.push(p.it);
+  }
+  return out.concat(list.slice(160));
+}
 function visible() {
   const list = pool().filter((it) => matches(it));
   if (state.tab === "brief" || !!DESKS[state.tab] || state.tab === "map") list.sort((a, b) => eff(b) - eff(a));
+  if (state.tab === "brief" && !state.f.country?.length && !state.q) return spread(list);
   else if (state.tab === "saved") list.sort((a, b) => (b.savedAt ?? 0) - (a.savedAt ?? 0));
   else list.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
   return list;
@@ -265,6 +278,14 @@ function renderFacets() {
   $("#facets").replaceChildren(...blocks.filter(Boolean));
 }
 
+const opened = new Set(); let allOpen = null;
+const isOpen = (it) => (allOpen ?? prefs.rows === "open") ? !opened.has("c" + it.id) : opened.has("o" + it.id);
+function toggleRow(it, li, btn) {
+  const now = !li.classList.contains("open"), base = allOpen ?? prefs.rows === "open";
+  opened.delete("o" + it.id); opened.delete("c" + it.id);
+  if (now !== base) opened.add((now ? "o" : "c") + it.id);
+  li.classList.toggle("open", now); btn.setAttribute("aria-expanded", String(now)); btn.title = now ? "Close" : "Open: summary, picture and links";
+}
 function storyRow(it, i) {
   const ranked = state.tab === "brief" || !!DESKS[state.tab];
   const lead = state.tab === "brief" && i === 0 && !activeCount();
@@ -276,7 +297,10 @@ function storyRow(it, i) {
   const isNew = isFresh(it), hours = (Date.now() - Date.parse(it.date)) / 36e5, hot = hours < 3 ? " hot" : hours < 12 ? " warm" : "";
   const pic = it.img && prefs.thumbs ? h("img", { class: "thumb", src: it.img, alt: "", loading: "lazy", referrerpolicy: "no-referrer", onclick: () => openDetail(it) }) : null;
   if (pic) pic.onerror = () => pic.remove();
-  return h("li", { class: `story${lead ? " lead" : ""}${read.has(it.id) ? " read" : ""}${onWatch(it) ? " watch" : ""}${justIn.has(it.id) ? " just" : ""}`, id: "s-" + it.id },
+  const open = isOpen(it);
+  const fold = h("button", { class: "icon-btn fold", "aria-expanded": String(open), "aria-label": "Open or close this story", title: open ? "Close" : "Open: summary, picture and links" }, svg(ICON.chev));
+  fold.onclick = () => toggleRow(it, fold.closest("li"), fold);
+  return h("li", { class: `story${open ? " open" : ""}${lead ? " lead" : ""}${read.has(it.id) ? " read" : ""}${onWatch(it) ? " watch" : ""}${justIn.has(it.id) ? " just" : ""}`, id: "s-" + it.id },
     h("div", {},
       h("div", { class: "rank", "aria-hidden": "true" }, ranked ? i + 1 : ""),
       !ranked ? h("div", { class: "when" + hot }, ago(it.date)) : null),
@@ -290,12 +314,12 @@ function storyRow(it, i) {
         (it.n ?? 1) > 1 ? h("span", {}, `+${it.n - 1} more`) : null,
         h("span", { class: "sep" }), isNew ? h("span", { class: "new-tag" }, "New") : null, h("span", { class: "ago" + hot }, ago(it.date) + " ago"),
         cap ? [h("span", { class: "sep" }), h("span", { class: "cap" }, cap)] : null,
-        h("span", { class: "sep" }), ...tags.flatMap((t, j) => (j ? [h("span", { class: "sep" }), t] : [t])),
-        h("span", { class: "push" },
+        h("span", { class: "x tags" }, h("span", { class: "sep" }), ...tags.flatMap((t, j) => (j ? [h("span", { class: "sep" }), t] : [t]))),
+        h("span", { class: "push x" },
           h("a", { class: "copy-one", href: safeUrl(it.url), target: "_blank", rel: "noopener", onclick: () => markRead(it) }, "Open original"),
           trUrl(it.url) ? h("a", { class: "copy-one tr", href: trUrl(it.url), target: "_blank", rel: "noopener", onclick: () => markRead(it) }, "Translate") : null,
 ))),
-    h("div", { class: "acts" }, pic,
+    h("div", { class: "acts" }, pic, fold,
       h("button", { class: "icon-btn", "aria-pressed": String(!!saved[it.id]), "aria-label": saved[it.id] ? "Remove from saved" : "Save story", title: saved[it.id] ? "Remove from saved" : "Save story", onclick: () => toggleSaved(it) }, svg(ICON.star))));
 }
 
@@ -306,6 +330,7 @@ function renderList() {
   if (!fresh.length) state.onlyNew = false;
   const all = state.onlyNew ? fresh : every;
   const shown = all.slice(0, state.limit);
+  { const b = $("#openAll"), on = allOpen ?? prefs.rows === "open"; if (b) { b.textContent = on ? "Close all" : "Open all"; b.setAttribute("aria-pressed", String(on)); } }
   const rangeTxt = state.range === 168 ? "7 days" : `${state.range} hours`;
   $("#status").textContent = !data.generated ? "" :
     state.tab === "saved" ? (all.length ? `${all.length} saved ${all.length === 1 ? "story" : "stories"}` : "") :
@@ -655,6 +680,7 @@ $("#draftBtn")?.addEventListener("click", openDraft);
 $("#changesBtn")?.addEventListener("click", openChanges);
 $("#onePageBtn")?.addEventListener("click", openOnePage);
 $("#copyAll")?.addEventListener("click", () => copyBullets(visible().slice(0, state.tab === "map" ? 250 : state.limit)));
+$("#openAll")?.addEventListener("click", (e) => { allOpen = !(allOpen ?? prefs.rows === "open"); opened.clear(); e.currentTarget.textContent = allOpen ? "Close all" : "Open all"; e.currentTarget.setAttribute("aria-pressed", String(allOpen)); renderList(); });
 $("#csv")?.addEventListener("click", () => downloadCsv(visible()));
 render();
 load().then(() => store.set("lastVisit", Date.now()));
@@ -729,6 +755,10 @@ function signals() {
   const span = Math.min(7, Math.max(...items.map((it) => (now - Date.parse(it.date)) / 864e5), 0)), base = Math.max(1, Math.min(6, Math.floor(span) - 1));
   const dims = [["country", "Country", (it) => it.countries ?? []], ["company", "Company", (it) => it.companies ?? []], ["topic", "Topic", (it) => (it.topic && it.topic !== "Other" ? [it.topic] : [])]];
   const spikes = [], fresh = [], quiet = [];
+  // The feed itself grows when sources are added: take that out, so only a name's own rise counts.
+  let tAll = 0, pAll = 0;
+  for (const it of items) (now - Date.parse(it.date)) / H < 24 ? tAll++ : pAll++;
+  const growth = Math.max(1, tAll / Math.max(pAll / base, 1));
   for (const [key, kind, get] of dims) {
     const m = new Map();
     for (const it of items) {
@@ -740,7 +770,7 @@ function signals() {
       }
     }
     for (const e of m.values()) {
-      e.usual = e.prev / base; e.ratio = e.today / Math.max(e.usual, 0.5);
+      e.usual = e.prev / base; e.ratio = e.today / Math.max(e.usual, 0.5) / growth;
       if (e.today >= 3 && e.prev > 0 && e.ratio >= prefs.sigLevel) spikes.push(e);
       if (key !== "topic" && e.old === 0 && e.two >= 2 && span > 3) fresh.push(e);
       if (key !== "topic" && e.two === 0 && e.old >= 6) quiet.push(e);
@@ -1092,6 +1122,7 @@ function openSettings() {
       sel("heads", "Headlines", [["serif", "Newspaper serif"], ["sans", "Clean sans"]]),
       sel("theme", "Theme", [["system", "Match my device"], ["light", "Light"], ["dark", "Dark"]]),
       sel("size", "Text size", [["compact", "Small"], ["normal", "Standard"], ["large", "Large"]]),
+      sel("rows", "Stories in the lists", [["closed", "Closed: headline only, more per screen"], ["open", "Open: summary, picture and links"]]),
       sel("density", "Spacing", [["comfortable", "Comfortable"], ["compact", "Compact, more stories per screen"]]),
       sw("briefs", "Show summaries", "The one-line brief under each headline.")),
     group("What is on screen", "Switch off what you do not use. Top stories always stays.",
