@@ -262,13 +262,13 @@ function storyRow(it, i) {
     h("button", { class: "tag", onclick: () => setOnly("segment", it.segment) }, h("span", { class: "dot " + (SEG_DOT[it.segment] ?? "") }), it.segment),
     it.topic !== "Other" ? h("button", { class: "tag", onclick: () => setOnly("topic", it.topic) }, it.topic) : null,
   ].filter(Boolean);
-  const isNew = lastVisit && Date.parse(it.date) > lastVisit && !read.has(it.id);
+  const isNew = isFresh(it), hours = (Date.now() - Date.parse(it.date)) / 36e5, hot = hours < 3 ? " hot" : hours < 12 ? " warm" : "";
   const pic = it.img && prefs.thumbs ? h("img", { class: "thumb", src: it.img, alt: "", loading: "lazy", referrerpolicy: "no-referrer", onclick: () => openDetail(it) }) : null;
   if (pic) pic.onerror = () => pic.remove();
-  return h("li", { class: `story${lead ? " lead" : ""}${read.has(it.id) ? " read" : ""}${onWatch(it) ? " watch" : ""}`, id: "s-" + it.id },
+  return h("li", { class: `story${lead ? " lead" : ""}${read.has(it.id) ? " read" : ""}${onWatch(it) ? " watch" : ""}${justIn.has(it.id) ? " just" : ""}`, id: "s-" + it.id },
     h("div", {},
       h("div", { class: "rank", "aria-hidden": "true" }, ranked ? i + 1 : ""),
-      !ranked ? h("div", { class: "when" }, ago(it.date)) : null),
+      !ranked ? h("div", { class: "when" + hot }, ago(it.date)) : null),
     h("div", {},
       kicker(it),
       h("h3", {}, h("a", { href: safeUrl(it.url), onclick: (e) => { if (e.metaKey || e.ctrlKey) return markRead(it); e.preventDefault(); openDetail(it); }, onauxclick: () => markRead(it) }, it.title)),
@@ -277,7 +277,7 @@ function storyRow(it, i) {
         h("span", { class: "src" }, srcName(it)),
         it.lang ? h("span", { class: "lang", title: it.orig ?? "" }, `Translated from ${LANGS[it.lang] ?? it.lang}`) : null,
         (it.n ?? 1) > 1 ? h("span", {}, `+${it.n - 1} more`) : null,
-        h("span", { class: "sep" }), h("span", {}, isNew ? "New · " : "", ago(it.date) + " ago"),
+        h("span", { class: "sep" }), isNew ? h("span", { class: "new-tag" }, "New") : null, h("span", { class: "ago" + hot }, ago(it.date) + " ago"),
         cap ? [h("span", { class: "sep" }), h("span", { class: "cap" }, cap)] : null,
         h("span", { class: "sep" }), ...tags.flatMap((t, j) => (j ? [h("span", { class: "sep" }), t] : [t])),
         h("span", { class: "push" },
@@ -288,7 +288,8 @@ function storyRow(it, i) {
       h("button", { class: "icon-btn", "aria-pressed": String(!!saved[it.id]), "aria-label": saved[it.id] ? "Remove from saved" : "Save story", title: saved[it.id] ? "Remove from saved" : "Save story", onclick: () => toggleSaved(it) }, svg(ICON.star))));
 }
 
-const isFresh = (it) => lastVisit && Date.parse(it.date) > lastVisit && !read.has(it.id);
+const justIn = new Set();
+const isFresh = (it) => justIn.has(it.id) || lastVisit && Date.parse(it.date) > lastVisit && !read.has(it.id);
 function renderList() {
   const every = visible(), fresh = state.tab === "saved" ? [] : every.filter(isFresh);
   if (!fresh.length) state.onlyNew = false;
@@ -554,8 +555,11 @@ async function load(manual) {
     const next = await res.json();
     const changed = next.generated !== data.generated;
     const had = new Set(data.items.map((it) => it.id)), added = had.size ? next.items.filter((it) => !had.has(it.id)).length : 0;
+    if (added) for (const it of next.items) if (!had.has(it.id)) justIn.add(it.id);
     data = next; offline = false;
-    if (manual) toast(changed ? (added ? `Updated: ${added} new ${added === 1 ? "story" : "stories"}.` : "Updated to the latest edition.") : (Date.now() - Date.parse(next.generated) < 36e5 ? `Up to date. Last edition ${ago(next.generated)} ago; sources are re-read every 15 minutes.` : `No newer edition yet. The last one is from ${ago(next.generated)} ago.`));
+    if (added && !manual) toast(`${added} new ${added === 1 ? "story" : "stories"} just in`, true);
+    if (manual && added) toast(`${added} new ${added === 1 ? "story" : "stories"} just in`, true);
+    else if (manual) toast(changed ? (added ? "" : "Updated to the latest edition.") : (Date.now() - Date.parse(next.generated) < 36e5 ? `Up to date. Last edition ${ago(next.generated)} ago; sources are re-read every 15 minutes.` : `No newer edition yet. The last one is from ${ago(next.generated)} ago.`));
     // A publisher's own tagline is not a summary of the story.
     for (const it of data.items) if (it.brief && (it.brief.toLowerCase().startsWith((it.source ?? "\u0000").toLowerCase()) || /^[^.]{3,50} is (the|a|an) (only|leading|premier|world|global|independent|largest)/i.test(it.brief))) delete it.brief;
     renderEdition();
@@ -908,7 +912,12 @@ function downloadCsv(items) {
 
 // ---------- toast ----------
 let toastTimer;
-function toast(msg) { const t = $("#toast"); t.textContent = msg; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), 2600); }
+function toast(msg, fresh) {
+  const t = $("#toast"); t.classList.toggle("fresh", !!fresh); t.hidden = false; clearTimeout(toastTimer);
+  if (fresh) t.replaceChildren(h("i", { "aria-hidden": "true" }), msg, h("button", { onclick: () => { state.onlyNew = true; t.hidden = true; render(); scrollTo({ top: 0, behavior: "smooth" }); } }, "Show"));
+  else t.textContent = msg;
+  toastTimer = setTimeout(() => (t.hidden = true), fresh ? 9000 : 2600);
+}
 
 // ---------- settings ----------
 function openSettings() {

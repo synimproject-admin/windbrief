@@ -613,3 +613,19 @@ kbd { font: 500 0.6875rem var(--sans); border: 1px solid var(--rule); border-rad
 
 .upd-now { display: none; }
 @media (max-width: 60rem) { .edition { display: flex; align-items: center; flex-wrap: wrap; } .upd-now { display: inline; margin-left: auto; font-size: 0.75rem; min-height: 1.75rem; } }
+
+/* Freshness: recent times read in green, stories that arrive while you watch are flagged */
+:root { --fresh: oklch(0.5 0.14 150); --fresh-wash: oklch(0.72 0.17 150 / 0.12); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --fresh: oklch(0.8 0.17 150); } }
+:root[data-theme="dark"] { --fresh: oklch(0.8 0.17 150); }
+.story .meta .ago, .story .when { font-size: 0.875rem; font-weight: 600; color: var(--ink-2); }
+.story .meta .ago.warm, .story .when.warm, .story .meta .ago.hot, .story .when.hot { color: var(--fresh); }
+.story .meta .ago.hot, .story .when.hot { font-size: 0.9375rem; font-weight: 700; }
+.new-tag { background: var(--fresh); color: var(--paper); font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; padding: 0.1rem 0.45rem; border-radius: 99px; }
+.story.just { background: var(--fresh-wash); box-shadow: 0 0 0 0.6rem var(--fresh-wash); border-radius: 4px; animation: justin 1.2s ease-out; }
+@keyframes justin { from { background: oklch(0.72 0.17 150 / 0.4); } }
+@media (prefers-reduced-motion: reduce) { .story.just { animation: none; } }
+.toast.fresh { display: inline-flex; align-items: center; gap: 0.6rem; background: var(--fresh); color: var(--paper); }
+.toast.fresh[hidden] { display: none; }
+.toast.fresh i { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: currentColor; }
+.toast.fresh button { font: inherit; font-weight: 700; color: inherit; background: none; border: 0; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; padding: 0; }
