@@ -44,7 +44,7 @@ function applyPrefs() {
 const onWatch = (it) => (it.countries ?? []).some((c) => prefs._wc.includes(c.toLowerCase())) || (it.companies ?? []).some((c) => prefs._wco.includes(c.toLowerCase())) || (prefs._wco.length && prefs._wco.some((w) => it.title.toLowerCase().includes(w)));
 const allowed = (it) => !prefs.hideMarkets.includes(it.segment) && it.score >= prefs.minScore && !prefs._ms.includes(it.source.toLowerCase()) && !prefs._mw.some((w) => it.title.toLowerCase().includes(w));
 const safeUrl = (u) => (/^https?:\/\//i.test(u ?? "") ? u : "#");
-const LANGS = { es: "Spanish", pt: "Portuguese", fr: "French", de: "German", it: "Italian", nl: "Dutch", da: "Danish", sv: "Swedish", no: "Norwegian", pl: "Polish", tr: "Turkish", ja: "Japanese", ko: "Korean", "zh-TW": "Chinese", "zh-CN": "Chinese", vi: "Vietnamese" };
+const LANGS = { es: "Spanish", pt: "Portuguese", fr: "French", de: "German", it: "Italian", nl: "Dutch", da: "Danish", sv: "Swedish", no: "Norwegian", pl: "Polish", tr: "Turkish", ja: "Japanese", ko: "Korean", "zh-TW": "Chinese", "zh-CN": "Chinese", vi: "Vietnamese", fi: "Finnish", el: "Greek", ro: "Romanian", cs: "Czech", hu: "Hungarian", uk: "Ukrainian", id: "Indonesian", th: "Thai", hi: "Hindi", ar: "Arabic" };
 // Non-English articles open already translated to English.
 const enUrl = (u, lang) => (lang && /^https?:\/\//i.test(u ?? "") && !u.includes("news.google.com") ? `https://translate.google.com/translate?sl=auto&tl=en&u=${encodeURIComponent(u)}` : safeUrl(u));
 const TR_LANGS = [["en", "English"], ["es", "Español"], ["fr", "Français"], ["pt", "Português"], ["de", "Deutsch"], ["it", "Italiano"]];

@@ -11,7 +11,7 @@ export async function translateText(text, lang) {
   return (j[0] ?? []).map((s) => s[0] ?? "").join("");
 }
 
-export async function translateTitles(arts, meta, cap = 500) {
+export async function translateTitles(arts, meta, cap = 900) {
   meta.tr ??= {};
   const byLang = new Map();
   for (const a of arts) {
