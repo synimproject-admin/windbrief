@@ -35,6 +35,10 @@
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 10a6 6 0 1 1-1.8-4.3M16 3.5v3h-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
         <span class="label">Refresh</span>
       </button>
+      <button class="btn ghost" id="changesBtn" title="Ask for a change to WindBrief">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4.5h12v8.5H9l-3.5 3v-3H4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span class="label">Suggest a change</span>
+      </button>
       <button class="btn ghost" id="settingsBtn" title="Settings">
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h6M14 6h2M4 14h2M10 14h6M12 4v4M8 12v4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
         <span class="label">Settings</span>
@@ -82,7 +86,6 @@
         <button role="tab" data-tab="grids" aria-selected="false">Grids</button>
         <button role="tab" data-tab="electrification" aria-selected="false">Electrification</button>
         <button role="tab" data-tab="map" aria-selected="false">Map</button>
-        <button type="button" id="changesBtn">Changes</button>
         <button role="tab" data-tab="saved" aria-selected="false">Saved <span id="savedCount"></span></button>
       </div>
       <div class="range" role="group" aria-label="Time range">
@@ -93,10 +96,15 @@
     </div>
     <div class="applied" id="applied"></div>
     <div class="exports" id="exports">
-      <button class="link" id="draftBtn">Write a summary of these</button>
-      <button class="link" id="onePageBtn">One-page brief</button>
-      <button class="link" id="copyAll">Copy these as bullet points</button>
-      <button class="link" id="csv">Download as spreadsheet (CSV)</button>
+      <details class="menu">
+        <summary class="link">Share &amp; export</summary>
+        <div class="menu-items">
+          <button id="draftBtn"><b>Summary</b><span>Ready to paste, email or send by WhatsApp</span></button>
+          <button id="onePageBtn"><b>One-page brief</b><span>Key points, context and a box for your chart</span></button>
+          <button id="copyAll"><b>Copy as bullet points</b><span>All the stories on screen</span></button>
+          <button id="csv"><b>Spreadsheet</b><span>Download as CSV for Excel</span></button>
+        </div>
+      </details>
     </div>
     <p class="status" id="status" role="status"></p>
     <div class="bigmap" id="bigmap" hidden></div>

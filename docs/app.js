@@ -212,6 +212,7 @@ function renderChrome() {
   $("#applied").replaceChildren(...chips);
 }
 
+const folded = new Set(["region", "country", "company", "source"]);
 function renderFacets() {
   const blocks = FACETS.map((fc) => {
     const counts = new Map();
@@ -223,10 +224,13 @@ function renderFacets() {
     else opts.sort((a, b) => sel.includes(b[0]) - sel.includes(a[0]) || b[1] - a[1] || a[0].localeCompare(b[0]));
     if (!opts.length) return null;
     const cap = fc.order ? 99 : 8;
+    const shut = folded.has(fc.key);
+    const head = h("h3", {}, h("button", { class: "fold", "aria-expanded": String(!shut), onclick: () => { shut ? folded.delete(fc.key) : folded.add(fc.key); renderFacets(); } }, fc.label, sel.length ? h("span", { class: "picked" }, String(sel.length)) : null, h("span", { class: "chev", "aria-hidden": "true" })));
+    if (shut) return h("section", { class: "facet shut" }, head);
     const open = expanded.has(fc.key);
     const shown = open ? opts : opts.slice(0, Math.max(cap, sel.length));
     return h("section", { class: "facet" },
-      h("h3", {}, fc.label),
+      head,
       h("ul", {}, shown.map(([v, n]) => h("li", {}, h("button", { class: "opt" + (n ? "" : " zero"), "aria-pressed": String(sel.includes(v)), onclick: () => toggle(fc.key, v) },
         h("span", { class: "box" }), fc.key === "segment" ? h("span", { class: "dot " + (SEG_DOT[v] ?? "") }) : null,
         h("span", { class: "name" }, v), h("span", { class: "n" }, n))))),
@@ -262,8 +266,7 @@ function storyRow(it, i) {
         h("span", { class: "push" },
           h("a", { class: "copy-one", href: safeUrl(it.url), target: "_blank", rel: "noopener", onclick: () => markRead(it) }, "Open original"),
           trUrl(it.url) ? h("a", { class: "copy-one tr", href: trUrl(it.url), target: "_blank", rel: "noopener", onclick: () => markRead(it) }, "Translate") : null,
-          h("button", { class: "copy-one", title: "Copy this story as a bullet point", onclick: () => copyBullets([it]) }, "Copy"),
-          h("button", { class: "more-info", onclick: () => openDetail(it) }, "More info", svg(ICON.arrow))))),
+))),
     h("div", { class: "acts" },
       h("button", { class: "icon-btn", "aria-pressed": String(!!saved[it.id]), "aria-label": saved[it.id] ? "Remove from saved" : "Save story", title: saved[it.id] ? "Remove from saved" : "Save story", onclick: () => toggleSaved(it) }, svg(ICON.star))));
 }
@@ -358,7 +361,7 @@ async function openDetail(it) {
   if (f) {
     if (f.capacity_mw) points.push(`${f.project}: ${f.capacity_mw.toLocaleString("en-GB")} MW${f.technology ? `, ${f.technology.toLowerCase()}` : ""}${f.status ? `, ${f.status.toLowerCase()}` : ""}.`);
     if (f.owners?.length) points.push(`Owned by ${f.owners.map((o) => o.name + (o.stake ? ` (${o.stake})` : "")).join(", ")}${f.operator ? `; operated by ${f.operator}` : ""}.`);
-    if (f.location || f.country) points.push(`Located in ${[f.location, f.country].filter(Boolean).join(", ")}${f.commissioning ? `; start ${f.commissioning}` : ""}.`);
+    if (f.location || f.country) points.push(`Located in ${[...(f.location ?? "").split(/,\s*/).filter((x) => x && !/^(offshore|onshore)$/i.test(x)), f.country].filter((x, i, a) => x && a.indexOf(x) === i).join(", ")}${f.commissioning ? `; start ${f.commissioning}` : ""}.`);
   } else if (cap) points.push(`Capacity mentioned in the headline: ${cap}.`);
   if (coverage.length > 1) points.push(`Also reported by ${coverage.slice(1, 4).map((c) => c.n).join(", ")}${coverage.length > 4 ? ` and ${coverage.length - 4} more` : ""}.`);
   put(el,
@@ -372,9 +375,11 @@ async function openDetail(it) {
       trUrl(it.url) ? h("a", { class: it.lang ? "btn" : "btn line", id: "trBtn", href: trUrl(it.url), target: "_blank", rel: "noopener", onclick: () => markRead(it) }, "Translate") : h("span", { class: "btn line off", title: "The publisher link for this story is still being resolved. Try again in half an hour." }, "Translate soon"),
       h("select", { class: "tr-lang", "aria-label": "Translate to", onchange: (e) => { prefs.trLang = e.target.value; const { _wc, _wco, _ms, _mw, ...clean } = prefs; store.set("prefs", clean); const b = $("#trBtn"); if (b) b.href = trUrl(it.url); render(); } }, TR_LANGS.map(([v, n]) => h("option", { value: v, selected: v === (prefs.trLang || "en") ? "" : null }, n))),
       h("button", { class: "btn line", onclick: () => openGallery(it) }, "Gallery"),
-      h("button", { class: "btn line", onclick: () => copyBullets([it]) }, "Copy as bullet"),
-      h("button", { class: "btn ghost", onclick: () => shareOne("mail", it) }, "Email"),
-      h("button", { class: "btn ghost", onclick: () => shareOne("wa", it) }, "WhatsApp"),
+      h("details", { class: "menu" }, h("summary", { class: "btn line" }, "Share"),
+        h("div", { class: "menu-items" },
+          h("button", { onclick: () => copyBullets([it]) }, h("b", {}, "Copy as bullet point")),
+          h("button", { onclick: () => shareOne("mail", it) }, h("b", {}, "Email draft")),
+          h("button", { onclick: () => shareOne("wa", it) }, h("b", {}, "WhatsApp")))),
       h("button", { class: "btn ghost", onclick: () => { toggleSaved(it); openDetail(it); } }, saved[it.id] ? "Saved" : "Save")),
     mapBox,
     h("section", { class: "sec sec-sheet" },
@@ -423,21 +428,49 @@ async function locate(it) {
   return c ? { lat: 90 - (world[c].c[1] / 500) * 180, lon: (world[c].c[0] / 1000) * 360 - 180, level: "country", label: c } : null;
 }
 const mwOf = (it) => { if (it.facts?.capacity_mw) return it.facts.capacity_mw; const m = it.title.match(/(\d+(?:[.,]\d+)?)\s?-?\s?(GW|MW)\b/i); return m ? parseFloat(m[1].replace(",", ".")) * (/GW/i.test(m[2]) ? 1000 : 1) : 0; };
+// One emblem per subject, so the map reads at a glance.
+const THEMES = {
+  offshore: { label: "Offshore wind", d: "M12 11v7M12 11l-1-7 1-1 1 1-1 7zM12 11l6 4.2.4 1.2-1.3.2-5.1-5.6zM12 11l-6 4.2-.4 1.2 1.3.2 5.1-5.6zM3 21c1.5-1.2 3-1.2 4.5 0s3 1.2 4.5 0 3-1.2 4.5 0 3 1.2 4.5 0" },
+  floating: { label: "Floating wind", d: "M12 10v6M12 10l-1-6 1-1 1 1-1 6zM12 10l5.4 3.8.4 1.1-1.2.2-4.6-5.1zM12 10l-5.4 3.8-.4 1.1 1.2.2 4.6-5.1zM8 16h8l-1.5 2.5h-5zM3 21.5c1.5-1 3-1 4.5 0s3 1 4.5 0 3-1 4.5 0 3 1 4.5 0" },
+  onshore: { label: "Onshore wind", d: "M12 12v9M9 21h6M12 12l-1-8 1-1 1 1-1 8zM12 12l6.6 4.6.4 1.2-1.3.2-5.7-6zM12 12l-6.6 4.6-.4 1.2 1.3.2 5.7-6z" },
+  solar: { label: "Solar", d: "M12 8a4 4 0 100 8 4 4 0 000-8zM12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" },
+  storage: { label: "Storage", d: "M3.5 8h14.5v8H3.5zM18 10.5h2.5v3H18M11.5 9.5l-2.5 3h3.5l-2.5 3" },
+  hydrogen: { label: "Hydrogen", d: "M12 3c3.6 4.3 6 7.3 6 10.5a6 6 0 01-12 0C6 10.3 8.4 7.3 12 3zM9.5 14a2.5 2.5 0 002.5 2.5" },
+  grid: { label: "Grids", d: "M9 21l3-18 3 18M7.5 8h9M5.5 12.5h13M10 16.5h4M7.5 8l-2 4.5M16.5 8l2 4.5" },
+  policy: { label: "Policy & law", d: "M3.5 9.5L12 4l8.5 5.5M5 9.5h14M7 9.5v7.5M12 9.5v7.5M17 9.5v7.5M5 17h14M3.5 20.5h17" },
+  auction: { label: "Auctions & tenders", d: "M13.5 4.5l5 5M9.5 8.5l5 5M11.5 6.5l5 5M12 11l-7.5 7.5 1.5 1.5L13.5 12.5M14 20.5h6.5" },
+  finance: { label: "Finance & deals", d: "M12 3.5a8.5 8.5 0 100 17 8.5 8.5 0 000-17zM14.5 9.3c-.5-.9-1.4-1.3-2.5-1.3-1.5 0-2.6.8-2.6 2s1 1.7 2.6 2 2.7.8 2.7 2.1-1.2 2-2.7 2c-1.2 0-2.2-.5-2.7-1.4M12 6.5V8M12 16.1v1.4" },
+  general: { label: "Renewables", d: "M5 19C5 10.5 10 6 19 5c0 9-5 14-14 14zM5 19l8.5-8.5" },
+};
+function themeOf(it) {
+  if (/Policy|Legal/.test(it.topic)) return "policy";
+  if (/Auction/.test(it.topic)) return "auction";
+  const seg = it.segment ?? "";
+  if (/Floating/.test(seg)) return "floating";
+  if (/Offshore/.test(seg) || (/Wind/.test(seg) && /offshore/i.test(`${it.title} ${it.facts?.technology ?? ""}`))) return "offshore";
+  if (/Wind/.test(seg)) return "onshore";
+  if (/Solar/.test(seg)) return "solar";
+  if (/Storage/.test(seg)) return "storage";
+  if (/Hydrogen/.test(seg)) return "hydrogen";
+  if (/Grid/.test(seg)) return "grid";
+  if (/Finance/.test(it.topic)) return "finance";
+  return "general";
+}
+const emblem = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${THEMES[k].d}"/></svg>`;
 function marker(L, loc, it) {
-  const css = getComputedStyle(document.documentElement);
-  const accent = css.getPropertyValue("--accent").trim(), muted = css.getPropertyValue("--ink-3").trim();
-  const r = Math.min(26, 7 + Math.sqrt(mwOf(it)) / 3.2);
-  const style = loc.level === "site" ? { color: accent, weight: 2, fillColor: accent, fillOpacity: 0.55 }
-    : loc.level === "region" ? { color: accent, weight: 2, fillColor: accent, fillOpacity: 0.12 }
-    : { color: muted, weight: 1.5, dashArray: "4 4", fillColor: muted, fillOpacity: 0.08 };
-  return L.circleMarker([loc.lat, loc.lon], { radius: r, ...style });
+  const k = themeOf(it), mw = mwOf(it);
+  const size = loc.level === "country" ? 24 : Math.round(Math.min(46, 28 + Math.sqrt(mw) / 4.5));
+  return L.marker([loc.lat, loc.lon], {
+    icon: L.divIcon({ className: `pin t-${k} lv-${loc.level}`, html: `<span>${emblem(k)}</span>`, iconSize: [size, size], iconAnchor: [size / 2, size / 2], tooltipAnchor: [0, -size / 2] }),
+    zIndexOffset: (loc.level === "site" ? 2000 : loc.level === "region" ? 1000 : 0) + Math.round(Math.sqrt(mw)), keyboard: true, title: it.title, alt: `${THEMES[k].label}: ${it.title}`,
+  });
 }
 async function renderBigMap(all) {
   const L = await leaflet();
   if (!bigMap) { bigMap = L.map($("#bigmap"), { worldCopyJump: true, minZoom: Math.max(1, Math.ceil(Math.log2($("#bigmap").clientHeight / 256))), maxBounds: [[-85, -Infinity], [85, Infinity]], maxBoundsViscosity: 1 }).setView([30, 10], 2); tiles(L).addTo(bigMap); bigLayer = L.layerGroup().addTo(bigMap); }
   bigLayer.clearLayers();
   const pts = [];
-  const seenSpot = new Map();
+  const seenSpot = new Map(), used = new Map();
   for (const it of all.slice(0, 250)) {
     const loc = await locate(it);
     if (!loc) continue;
@@ -448,14 +481,18 @@ async function renderBigMap(all) {
     const p = { ...loc, lat: loc.lat + Math.sin(k * 2.4) * spread * Math.sqrt(k), lon: loc.lon + Math.cos(k * 2.4) * spread * Math.sqrt(k) * 1.4 };
     const cap = capacity(it);
     const tip = h("div", {}, h("b", {}, it.title), h("span", {}, [cap, it.segment, loc.label].filter(Boolean).join(" · ")));
-    marker(L, p, it).bindTooltip(tip, { direction: "top", sticky: true }).on("click", () => openDetail(it)).addTo(bigLayer);
+    const m = marker(L, p, it); m.options.title = "";
+    m.bindTooltip(tip, { direction: "top" }).on("click", () => openDetail(it)).on("keypress", (e) => { if (e.originalEvent.key === "Enter") openDetail(it); }).addTo(bigLayer);
+    used.set(themeOf(it), (used.get(themeOf(it)) ?? 0) + 1);
     pts.push([p.lat, p.lon]);
   }
   setTimeout(() => { bigMap.invalidateSize(); if (pts.length) bigMap.fitBounds(pts, { padding: [40, 40], maxZoom: 6 }); }, 50);
-  const n = (lv) => 0;
+  const chip = (k) => { const e = h("span", { class: `lg t-${k}` }); e.innerHTML = `<i>${emblem(k)}</i>`; e.append(`${THEMES[k].label} `, h("b", {}, String(used.get(k)))); return e; };
   put($("#list"), h("li", { class: "map-legend" },
-    h("span", {}, h("i", {}), "Project site"), h("span", {}, h("i", { class: "region" }), "Region named in the story"), h("span", {}, h("i", { class: "country" }), "Country only"),
-    h("span", {}, "Circle size follows the megawatts. Click a circle for the full sheet.")));
+    h("div", { class: "lg-row" }, Object.keys(THEMES).filter((k) => used.has(k)).map(chip)),
+    h("div", { class: "lg-row fine" },
+      h("span", {}, h("i", { class: "k site" }), "Exact project site"), h("span", {}, h("i", { class: "k region" }), "Region named in the story"), h("span", {}, h("i", { class: "k country" }), "Country only"),
+      h("span", {}, "Larger emblems mean more megawatts. Click one for the full sheet."))));
   $("#status").textContent = `${pts.length} of ${all.length} stories placed on the map`;
 }
 
@@ -471,6 +508,8 @@ async function load(manual) {
     const next = await res.json();
     const changed = next.generated !== data.generated;
     data = next;
+    // A publisher's own tagline is not a summary of the story.
+    for (const it of data.items) if (it.brief && (it.brief.toLowerCase().startsWith((it.source ?? "\u0000").toLowerCase()) || /^[^.]{3,50} is (the|a|an) (only|leading|premier|world|global|independent|largest)/i.test(it.brief))) delete it.brief;
     renderEdition();
     if (changed) render();
     else if (manual) $("#status").textContent = "You're up to date. " + $("#status").textContent;
@@ -825,3 +864,7 @@ function openSettings() {
         h("button", { class: "btn line", onclick: () => { if (!confirm("Reset all settings to their defaults? Saved stories and views are kept.")) return; prefs = { ...PREF_DEFAULTS }; store.set("prefs", {}); applyPrefs(); render(); openSettings(); } }, "Reset settings"))));
   el.hidden = false; $("#scrim").hidden = false; el.scrollTop = 0; el.focus();
 }
+
+// Menus close after a choice, on a click outside and with Escape.
+document.addEventListener("click", (e) => { for (const m of document.querySelectorAll("details.menu[open]")) if (!m.contains(e.target) || e.target.closest(".menu-items button")) m.open = false; });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") for (const m of document.querySelectorAll("details.menu[open]")) m.open = false; });

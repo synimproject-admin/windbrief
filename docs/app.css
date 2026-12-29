@@ -492,3 +492,64 @@ kbd { font: 500 0.6875rem var(--sans); border: 1px solid var(--rule); border-rad
 .g-grid img { border-radius: 4px; }
 .g-grid figcaption { border-top: 1px solid var(--rule); padding-top: 0.35rem; margin-top: 0.45rem; }
 @media (max-width: 60rem) { .g-charts { grid-template-columns: minmax(0, 1fr); } .tile strong { font-size: 1.3rem; } .tile { padding: 0 0.6rem; } .stages li { font-size: 0.6875rem; } }
+
+/* Map emblems: one per subject, three fills for how exactly the place is known */
+.pin { --tone: var(--accent); background: none; border: 0; }
+.pin.t-offshore { --tone: oklch(0.56 0.1 215); } .pin.t-floating, .lg.t-floating { --tone: oklch(0.56 0.1 275); }
+.pin.t-onshore, .lg.t-onshore { --tone: oklch(0.58 0.1 165); } .pin.t-solar, .lg.t-solar { --tone: oklch(0.68 0.13 75); }
+.pin.t-storage, .lg.t-storage { --tone: oklch(0.6 0.11 135); } .pin.t-hydrogen, .lg.t-hydrogen { --tone: oklch(0.6 0.09 240); }
+.pin.t-grid, .lg.t-grid { --tone: oklch(0.56 0.11 310); } .pin.t-policy, .lg.t-policy { --tone: oklch(0.46 0.03 250); }
+.pin.t-auction, .lg.t-auction { --tone: oklch(0.56 0.12 25); } .pin.t-finance, .lg.t-finance { --tone: oklch(0.55 0.09 350); }
+.pin.t-general, .lg.t-general { --tone: oklch(0.58 0.04 200); } .lg.t-offshore { --tone: oklch(0.56 0.1 215); }
+.pin span { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%; background: var(--tone); color: #fff; border: 2px solid #fff; box-shadow: 0 1px 2px oklch(0.2 0.02 240 / 0.35), 0 4px 10px oklch(0.2 0.02 240 / 0.18); transition: transform 0.18s var(--ease); }
+.pin svg, .lg svg { width: 62%; height: 62%; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.pin.lv-region span { background: var(--pin-bg, #fff); color: var(--pin-ink, var(--tone)); border-color: var(--pin-ink, var(--tone)); }
+.pin.lv-country span { background: color-mix(in oklch, var(--pin-bg, #fff) 82%, transparent); color: var(--pin-ink, var(--tone)); border: 1px dashed var(--pin-ink, var(--tone)); box-shadow: none; }
+.pin:hover span, .pin:focus-visible span { transform: scale(1.14); }
+.pin:focus-visible { outline: none; } .pin:focus-visible span { outline: 2px solid var(--ink); outline-offset: 2px; }
+.map-legend { display: grid; gap: 0.7rem; margin-top: 0.9rem; padding: 0.9rem 1rem; border: 1px solid var(--rule); border-radius: 8px; }
+.lg-row { display: flex; flex-wrap: wrap; gap: 0.5rem 1.2rem; align-items: center; font-size: 0.8125rem; color: var(--ink-2); }
+.lg-row.fine { color: var(--ink-3); padding-top: 0.7rem; border-top: 1px solid var(--rule); }
+.lg { display: inline-flex; align-items: center; gap: 0.45rem; white-space: nowrap; }
+.lg i { display: grid; place-items: center; width: 1.5rem; height: 1.5rem; margin: 0; border-radius: 50%; background: var(--tone); color: #fff; }
+.lg b { font-weight: 500; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.map-legend i.k { width: 0.8rem; height: 0.8rem; border-radius: 50%; background: var(--ink-3); border: 0; margin-right: 0.4rem; }
+.map-legend i.k.region { background: transparent; border: 2px solid var(--ink-3); }
+.map-legend i.k.country { background: transparent; border: 1.5px dashed var(--ink-3); }
+@media (prefers-reduced-motion: reduce) { .pin span { transition: none; } }
+
+:root[data-theme="dark"] .pin { --pin-bg: oklch(0.21 0.015 240); --pin-ink: color-mix(in oklch, var(--tone) 55%, white); }
+:root[data-theme="dark"] .pin span { border-color: oklch(0.21 0.015 240); }
+:root[data-theme="dark"] .pin.lv-region span, :root[data-theme="dark"] .pin.lv-country span { border-color: var(--pin-ink); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .pin { --pin-bg: oklch(0.21 0.015 240); --pin-ink: color-mix(in oklch, var(--tone) 55%, white); }
+  :root:not([data-theme="light"]) .pin span { border-color: oklch(0.21 0.015 240); }
+  :root:not([data-theme="light"]) .pin.lv-region span, :root:not([data-theme="light"]) .pin.lv-country span { border-color: var(--pin-ink); }
+}
+
+/* Fewer choices on screen: menus and folded filters */
+.menu { position: relative; }
+.menu > summary { list-style: none; cursor: pointer; user-select: none; }
+.menu > summary::-webkit-details-marker { display: none; }
+.menu > summary::after { content: ""; width: 0.4rem; height: 0.4rem; margin-left: 0.5rem; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-2px) rotate(45deg); display: inline-block; }
+.menu[open] > summary::after { transform: translateY(1px) rotate(-135deg); }
+.menu-items { position: absolute; z-index: 30; top: calc(100% + 0.4rem); left: 0; min-width: 17rem; padding: 0.35rem; background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; box-shadow: 0 8px 28px oklch(0.2 0.02 240 / 0.18); display: grid; }
+.menu-items button { display: grid; gap: 0.1rem; text-align: left; padding: 0.6rem 0.7rem; border-radius: 6px; color: var(--ink); min-height: 2.75rem; align-content: center; }
+.menu-items button:hover, .menu-items button:focus-visible { background: var(--paper-2); }
+.menu-items b { font-weight: 600; font-size: 0.875rem; }
+.menu-items span { font-size: 0.75rem; color: var(--ink-3); }
+.detail .cta .menu-items { min-width: 13rem; }
+.facet h3 { margin: 0; }
+.fold { display: flex; align-items: center; gap: 0.5rem; width: 100%; padding: 0.35rem 0; font: inherit; color: inherit; text-align: left; }
+.fold .chev { margin-left: auto; width: 0.4rem; height: 0.4rem; border-right: 1.5px solid var(--ink-3); border-bottom: 1.5px solid var(--ink-3); transform: rotate(-135deg) translate(-2px, -2px); }
+.fold[aria-expanded="false"] .chev { transform: rotate(45deg) translate(-2px, -2px); }
+.fold .picked { font: 600 0.6875rem var(--sans); padding: 0.05rem 0.4rem; border-radius: 999px; background: var(--accent); color: var(--paper); }
+.facet.shut { padding-block: 0.15rem; border-top: 1px solid var(--rule); }
+.facet.shut + .facet.shut { margin-top: 0; }
+@media (max-width: 60rem) {
+  .exports { overflow: visible; margin-inline: 0; padding-inline: 0; }
+  .menu-items { min-width: min(18rem, calc(100vw - 2rem)); }
+  .detail .cta .menu { flex: 1 1 auto; } .detail .cta .menu > summary { width: 100%; justify-content: center; }
+}
+
+@media (max-width: 60rem) { #refresh { display: none; } }
