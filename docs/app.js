@@ -566,7 +566,7 @@ async function load(manual) {
     for (const it of data.items) if (it.brief && (it.brief.toLowerCase().startsWith((it.source ?? "\u0000").toLowerCase()) || /^[^.]{3,50} is (the|a|an) (only|leading|premier|world|global|independent|largest)/i.test(it.brief))) delete it.brief;
     renderEdition();
     if (changed) render();
-    else if (manual) $("#status").textContent = "You're up to date. " + $("#status").textContent;
+    else if (manual && !$("#status").textContent.startsWith("You're up to date")) $("#status").textContent = "You're up to date. " + $("#status").textContent;
   } catch {
     offline = true; renderEdition();
     if (!data.generated) {

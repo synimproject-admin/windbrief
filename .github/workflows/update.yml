@@ -12,6 +12,7 @@ permissions:
   contents: write
   pages: write
   id-token: write
+  actions: write
 
 concurrency:
   group: windbrief
@@ -20,7 +21,7 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
@@ -69,3 +70,14 @@ jobs:
           path: docs
       - id: deploy
         uses: actions/deploy-pages@v4
+      - name: Keep the edition rolling
+        # GitHub's own timer skips most of its turns, so each run books the next one itself.
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          others() { gh run list -R "$GITHUB_REPOSITORY" --workflow update.yml --limit 20 --json databaseId,status -q "[.[] | select(.status != \"completed\" and .databaseId != $GITHUB_RUN_ID)] | length"; }
+          [ "$(others)" = "0" ] || { echo "Another run is already waiting."; exit 0; }
+          sleep 540
+          [ "$(others)" = "0" ] || { echo "Another run is already waiting."; exit 0; }
+          gh workflow run update.yml -R "$GITHUB_REPOSITORY" --ref main
