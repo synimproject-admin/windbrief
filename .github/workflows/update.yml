@@ -44,6 +44,7 @@ jobs:
           url="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data/store.json"
           if curl -fsSL --retry 3 --retry-delay 5 -o /tmp/store.json "$url" && node -e 'JSON.parse(require("fs").readFileSync("/tmp/store.json","utf8")).items.length' ; then
             cp /tmp/store.json docs/data/store.json
+            curl -fsSL --retry 2 -o /tmp/morning.json "${url%store.json}morning.json" && node -e 'JSON.parse(require("fs").readFileSync("/tmp/morning.json","utf8")).items.length' && cp /tmp/morning.json docs/data/morning.json || true
           else
             echo "Live edition not reachable; starting from the backup in git."
           fi

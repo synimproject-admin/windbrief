@@ -761,3 +761,19 @@ mark { background: color-mix(in oklch, var(--gold) 30%, transparent); color: inh
 .mode button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
 .tabs[hidden] { display: none; }
 @media (max-width: 60rem) { .mode { display: flex; } .mode button { flex: 1; padding: 0.6rem 1rem; } }
+
+/* Globe */
+.bigmap .pin { padding: 0; cursor: pointer; }
+.bigmap .maplibregl-canvas { outline: none; }
+.globe-layers { position: absolute; top: 10px; right: 10px; z-index: 3; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.globe-lay { width: 36px; height: 36px; display: grid; place-items: center; background: #fff; color: #222; border-radius: 6px; box-shadow: 0 0 0 2px rgb(0 0 0 / 0.1); }
+.globe-lay svg { width: 20px; height: 20px; }
+.globe-menu { background: var(--paper); border: 1px solid var(--rule); border-radius: 8px; box-shadow: var(--shadow); padding: 4px; display: flex; flex-direction: column; min-width: 8.5rem; }
+.globe-menu[hidden] { display: none; }
+.globe-menu button { text-align: left; padding: 0.45rem 0.7rem; border-radius: 5px; font-size: 0.875rem; color: var(--ink-2); }
+.globe-menu button:hover { background: var(--paper-2); }
+.globe-menu button[aria-pressed="true"] { color: var(--ink); font-weight: 600; }
+.globe-tip { position: absolute; z-index: 4; transform: translate(-50%, -100%); pointer-events: none; max-width: 18rem; white-space: normal; }
+.globe-tip[hidden] { display: none; }
+:root[data-theme="dark"] .bigmap:not(.sat) .maplibregl-canvas { filter: invert(1) hue-rotate(180deg) brightness(1.5) contrast(0.85) saturate(0.6); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .bigmap:not(.sat) .maplibregl-canvas { filter: invert(1) hue-rotate(180deg) brightness(1.5) contrast(0.85) saturate(0.6); } }

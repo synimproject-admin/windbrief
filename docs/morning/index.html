@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>WindBrief · Morning</title>
+<meta name="description" content="The ten wind energy stories of the morning, one line each.">
+<meta name="theme-color" content="#f5f3ec" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#12181b" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="../icons/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../app.css">
+<style>
+  .mb { max-width: 46rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+  .mb-top { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; border-bottom: 1px solid var(--rule); padding-bottom: 0.9rem; }
+  .mb-top a { font: 600 1.25rem/1 var(--serif); letter-spacing: -0.02em; color: inherit; text-decoration: none; }
+  .mb-top span { color: var(--ink-3); font-size: 0.875rem; }
+  .mb h1 { font: 600 2rem/1.15 var(--serif); letter-spacing: -0.02em; margin: 1.6rem 0 0.3rem; }
+  .mb .sub { color: var(--ink-2); margin: 0 0 1.4rem; }
+  .mb ol { list-style: none; margin: 0; padding: 0; counter-reset: n; }
+  .mb li { counter-increment: n; display: grid; grid-template-columns: 2.2rem 1fr; padding: 1rem 0; border-top: 1px solid var(--rule); }
+  .mb li::before { content: counter(n); font: 500 1.25rem/1.3 var(--serif); color: var(--ink-3); }
+  .mb .wh { font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent, var(--ink-2)); }
+  .mb h2 { font: 600 1.1875rem/1.3 var(--serif); margin: 0.15rem 0 0.35rem; }
+  .mb h2 a { color: inherit; text-decoration: none; }
+  .mb h2 a:hover { text-decoration: underline; }
+  .mb .pt { margin: 0; color: var(--ink-2); padding-left: 1rem; position: relative; }
+  .mb .pt::before { content: "•"; position: absolute; left: 0; }
+  .mb .src { margin: 0.35rem 0 0; font-size: 0.8125rem; color: var(--ink-3); }
+  .mb .foot { margin-top: 1.5rem; display: flex; gap: 1rem; flex-wrap: wrap; align-items: center; }
+  .mb .foot a { color: inherit; }
+  @media print { .mb .foot { display: none; } }
+</style>
+</head>
+<body>
+<main class="mb">
+  <div class="mb-top"><a href="../">WindBrief</a><span id="day"></span></div>
+  <h1>Morning brief</h1>
+  <p class="sub" id="sub">Loading…</p>
+  <ol id="list"></ol>
+  <div class="foot"><button class="btn" id="copy">Copy all</button><a href="../">Open the full monitor</a></div>
+</main>
+<script>
+(async () => {
+  const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
+  const ok = (u) => /^https?:\/\//.test(u) ? u : "#";
+  let d;
+  try { d = await (await fetch(`../data/morning.json?t=${Math.floor(Date.now() / 6e5)}`, { cache: "no-store" })).json(); }
+  catch { document.getElementById("sub").textContent = "The first brief is on its way. It is prepared every morning at 7:00 (Madrid time)."; document.getElementById("copy").hidden = true; return; }
+  const day = new Date(d.day + "T12:00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  document.getElementById("day").textContent = day;
+  document.getElementById("sub").textContent = `The ${d.items.length} wind stories that matter this morning, one line each. Prepared at 7:00, Madrid time.`;
+  const list = document.getElementById("list");
+  for (const it of d.items) {
+    const li = el("li"), box = el("div");
+    if (it.where) box.append(el("div", "wh", it.where));
+    const h2 = el("h2"), a = el("a", "", it.title); a.href = ok(it.url); a.target = "_blank"; a.rel = "noopener"; h2.append(a); box.append(h2);
+    if (it.point) box.append(el("p", "pt", it.point));
+    box.append(el("p", "src", it.source));
+    li.append(box); list.append(li);
+  }
+  document.getElementById("copy").onclick = async (e) => {
+    const text = `WindBrief · Morning brief · ${day}\n\n` + d.items.map((it, i) => `${i + 1}. ${it.where ? it.where.toUpperCase() + ": " : ""}${it.title}\n   • ${it.point || it.source}\n   ${it.url}`).join("\n\n");
+    try { await navigator.clipboard.writeText(text); e.target.textContent = "Copied"; } catch { e.target.textContent = "Couldn't copy"; }
+    setTimeout(() => (e.target.textContent = "Copy all"), 2000);
+  };
+})();
+</script>
+</body>
+</html>

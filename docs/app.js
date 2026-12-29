@@ -546,7 +546,7 @@ async function openDetail(it) {
 }
 
 // ---------- maps ----------
-let leafletP, detailMap, bigMap, bigLayer;
+let leafletP, detailMap, bigMap;
 function leaflet() {
   return (leafletP ??= new Promise((ok, fail) => {
     document.head.append(h("link", { rel: "stylesheet", href: "vendor/leaflet.css" }));
@@ -616,11 +616,55 @@ function marker(L, loc, it) {
     zIndexOffset: (loc.level === "site" ? 2000 : loc.level === "region" ? 1000 : 0) + Math.round(Math.sqrt(mw)), keyboard: true, title: it.title, alt: `${THEMES[k].label}: ${it.title}`,
   });
 }
+let globeP, bigPins = [], globeTip;
+function maplibre() {
+  return (globeP ??= new Promise((ok, fail) => {
+    document.head.append(h("link", { rel: "stylesheet", href: "vendor/maplibre-gl.css" }));
+    const sc = h("script", { src: "vendor/maplibre-gl.js" });
+    sc.onload = () => ok(window.maplibregl); sc.onerror = fail;
+    document.head.append(sc);
+  }));
+}
+const GLOBE_BASES = (() => {
+  const esri = "https://server.arcgisonline.com/ArcGIS/rest/services", e = "Map © Esri, HERE, Garmin, OpenStreetMap contributors";
+  return {
+    Clean: { tiles: [`${esri}/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}`, `${esri}/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}`], max: 16, by: e },
+    "No labels": { tiles: [`${esri}/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}`], max: 16, by: e },
+    Detailed: { tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], max: 18, by: "© OpenStreetMap contributors" },
+    Satellite: { tiles: [`${esri}/World_Imagery/MapServer/tile/{z}/{y}/{x}`], max: 18, by: "Imagery © Esri, Maxar, Earthstar Geographics" },
+  };
+})();
+const darkNow = () => { const t = document.documentElement.dataset.theme; return t ? t === "dark" : matchMedia("(prefers-color-scheme: dark)").matches; };
+function globeStyle(name) {
+  const b = GLOBE_BASES[name], sources = {}, layers = [];
+  b.tiles.forEach((t, i) => { sources["b" + i] = { type: "raster", tiles: [t], tileSize: 256, maxzoom: b.max, attribution: i ? "" : b.by }; layers.push({ id: "b" + i, type: "raster", source: "b" + i }); });
+  return { version: 8, projection: { type: "globe" }, sources, layers, sky: { "atmosphere-blend": darkNow() && name !== "Satellite" ? 0 : ["interpolate", ["linear"], ["zoom"], 0, 1, 4, 1, 6, 0] }, light: { anchor: "map", position: [1.5, 90, 80] } };
+}
 async function renderBigMap(all) {
-  const L = await leaflet();
-  if (!bigMap) { bigMap = L.map($("#bigmap"), { worldCopyJump: true, minZoom: Math.max(1, Math.ceil(Math.log2($("#bigmap").clientHeight / 256))), maxBounds: [[-85, -Infinity], [85, Infinity]], maxBoundsViscosity: 1 }).setView([30, 10], 2); tiles(L, bigMap); bigLayer = L.layerGroup().addTo(bigMap); }
-  bigLayer.clearLayers();
-  const pts = [];
+  const gl = await maplibre(), box = $("#bigmap");
+  if (!bigMap) {
+    const base = GLOBE_BASES[store.get("mapBase", "Clean")] ? store.get("mapBase", "Clean") : "Clean";
+    bigMap = new gl.Map({ container: box, style: globeStyle(base), center: [8, 30], zoom: 1.6, minZoom: 0.6, maxZoom: 17, attributionControl: { compact: true }, dragRotate: false, pitchWithRotate: false, touchPitch: false });
+    bigMap.touchZoomRotate.disableRotation();
+    bigMap.addControl(new gl.NavigationControl({ showCompass: false }), "top-left");
+    box.classList.toggle("sat", base === "Satellite");
+    // Layers button, same choices as before.
+    const menu = h("div", { class: "globe-menu", hidden: true }, Object.keys(GLOBE_BASES).map((n) => h("button", { "aria-pressed": String(n === base), onclick: (e) => {
+      store.set("mapBase", n); bigMap.setStyle(globeStyle(n)); box.classList.toggle("sat", n === "Satellite");
+      for (const b of menu.children) b.setAttribute("aria-pressed", String(b === e.currentTarget)); menu.hidden = true; } }, n)));
+    const lay = h("div", { class: "globe-layers" }, h("button", { class: "globe-lay", "aria-label": "Map layers", title: "Map layers", onclick: () => (menu.hidden = !menu.hidden) }), menu);
+    lay.firstChild.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 8l9 5 9-5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    box.append(lay);
+    globeTip = h("div", { class: "leaflet-tooltip globe-tip", hidden: true }); box.append(globeTip);
+    // A slow turn until the first touch, so it reads as a globe at once.
+    let spin = !matchMedia("(prefers-reduced-motion: reduce)").matches, last = 0;
+    for (const ev of ["pointerdown", "wheel", "keydown", "touchstart"]) box.addEventListener(ev, () => (spin = false), { once: true, passive: true });
+    const turn = (t) => { if (!spin) return; if (last && !box.hidden && !document.hidden) { const c = bigMap.getCenter(); bigMap.setCenter([c.lng + Math.min(t - last, 60) * 0.004, c.lat]); } last = t; requestAnimationFrame(turn); };
+    bigMap.once("load", () => requestAnimationFrame(turn));
+  }
+  for (const m of bigPins) m.remove();
+  bigPins = [];
+  let n = 0;
   const seenSpot = new Map(), used = new Map();
   for (const it of all.slice(0, 250)) {
     const loc = await locate(it);
@@ -629,22 +673,27 @@ async function renderBigMap(all) {
     const key = `${loc.lat.toFixed(1)},${loc.lon.toFixed(1)}`, k = seenSpot.get(key) ?? 0;
     seenSpot.set(key, k + 1);
     const spread = loc.level === "site" ? 0.05 : loc.level === "region" ? 0.5 : 1.6;
-    const p = { ...loc, lat: loc.lat + Math.sin(k * 2.4) * spread * Math.sqrt(k), lon: loc.lon + Math.cos(k * 2.4) * spread * Math.sqrt(k) * 1.4 };
-    const cap = capacity(it);
-    const tip = h("div", {}, h("b", {}, it.title), h("span", {}, [cap, it.segment, loc.label].filter(Boolean).join(" · ")));
-    const m = marker(L, p, it); m.options.title = "";
-    m.bindTooltip(tip, { direction: "top" }).on("click", () => openDetail(it)).on("keypress", (e) => { if (e.originalEvent.key === "Enter") openDetail(it); }).addTo(bigLayer);
-    used.set(themeOf(it), (used.get(themeOf(it)) ?? 0) + 1);
-    pts.push([p.lat, p.lon]);
+    const lat = loc.lat + Math.sin(k * 2.4) * spread * Math.sqrt(k), lon = loc.lon + Math.cos(k * 2.4) * spread * Math.sqrt(k) * 1.4;
+    const th = themeOf(it), mw = mwOf(it), cap = capacity(it);
+    const size = loc.level === "country" ? 24 : Math.round(Math.min(46, 28 + Math.sqrt(mw) / 4.5));
+    const el = h("button", { class: `pin t-${th} lv-${loc.level}`, "aria-label": `${THEMES[th].label}: ${it.title}`, onclick: (e) => { e.stopPropagation(); openDetail(it); } });
+    el.style.width = el.style.height = size + "px";
+    el.style.zIndex = String((loc.level === "site" ? 2000 : loc.level === "region" ? 1000 : 0) + Math.round(Math.sqrt(mw)));
+    el.innerHTML = `<span>${emblem(th)}</span>`;
+    const show = () => { globeTip.replaceChildren(h("b", {}, it.title), h("span", {}, [cap, it.segment, loc.label].filter(Boolean).join(" · "))); const p = bigMap.project([lon, lat]); globeTip.style.left = p.x + "px"; globeTip.style.top = p.y - size / 2 - 8 + "px"; globeTip.hidden = false; };
+    el.onmouseenter = el.onfocus = show; el.onmouseleave = el.onblur = () => (globeTip.hidden = true);
+    bigPins.push(new gl.Marker({ element: el, opacityWhenCovered: "0" }).setLngLat([lon, lat]).addTo(bigMap));
+    used.set(th, (used.get(th) ?? 0) + 1);
+    n++;
   }
-  setTimeout(() => { bigMap.invalidateSize(); if (pts.length) bigMap.fitBounds(pts, { padding: [40, 40], maxZoom: 6 }); }, 50);
+  setTimeout(() => bigMap.resize(), 50);
   const chip = (k) => { const e = h("span", { class: `lg t-${k}` }); e.innerHTML = `<i>${emblem(k)}</i>`; e.append(`${THEMES[k].label} `, h("b", {}, String(used.get(k)))); return e; };
   put($("#list"), h("li", { class: "map-legend" },
     h("div", { class: "lg-row" }, Object.keys(THEMES).filter((k) => used.has(k)).map(chip)),
     h("div", { class: "lg-row fine" },
       h("span", {}, h("i", { class: "k site" }), "Exact project site"), h("span", {}, h("i", { class: "k region" }), "Region named in the story"), h("span", {}, h("i", { class: "k country" }), "Country only"),
-      h("span", {}, "Larger emblems mean more megawatts. Click one for the full sheet."))));
-  $("#status").textContent = `${pts.length} of ${all.length} stories placed on the map`;
+      h("span", {}, "Drag to turn the globe. Larger emblems mean more megawatts. Click one for the full sheet."))));
+  $("#status").textContent = `${n} of ${all.length} stories placed on the globe`;
 }
 
 // ---------- data ----------

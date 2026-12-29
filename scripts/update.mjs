@@ -364,6 +364,40 @@ async function main() {
   const published = clean.filter((it) => !it.hidden).map(({ snippet, seen, cls, hidden, lk, rs, im, ft, dup, gp, ...it }) => ({ ...it, score: Math.max(0, it.score - (SOFT.test(it.title) ? 14 : 0)) }));
   await writeFile(OUT, JSON.stringify({ generated: new Date(now).toISOString(), mode, sourcesOk: ok, sourcesTotal: sources.length, items: published, auctions }));
   console.log(`published ${published.length} stories (${mode})`);
+  await morning(published, now);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) main().catch((e) => { console.error(e.message); process.exit(1); });
+
+// ---------- morning brief: the ten wind stories of the day, frozen once each morning ----------
+async function morning(published, now) {
+  const FILE = new URL("docs/data/morning.json", ROOT);
+  const local = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Madrid", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23" }).formatToParts(new Date(now));
+  const part = (t) => local.find((x) => x.type === t).value, day = `${part("year")}-${part("month")}-${part("day")}`;
+  let prev = null;
+  try { prev = JSON.parse(await readFile(FILE, "utf8")); } catch {}
+  if (prev?.day === day || (prev && +part("hour") < 7)) return;
+  const first = (t) => { const m = String(t ?? "").replace(/\s+/g, " ").trim().match(/^.{40,220}?[.!?](?=\s|$)/); const all = String(t ?? "").replace(/\s+/g, " ").trim(); return m ? m[0] : all.length > 200 ? all.slice(0, 200).replace(/\s+\S*$/, "") + "…" : all; };
+  const fact = (it) => { const f = it.facts; if (!f) return ""; return [f.project, f.capacity_mw ? `${f.capacity_mw.toLocaleString("en-GB")} MW` : "", f.status, [f.location, f.country].filter(Boolean).join(", ")].filter(Boolean).join(" · "); };
+  const tidy = (x) => (!x || /[.!?…]$/.test(x) ? x : x.replace(/\s+\S*$/, "") + "…");
+  const line = (it) => tidy(first(it.brief)) || fact(it) || [it.topic !== "Other" ? it.topic : "", (it.companies ?? []).slice(0, 3).join(", ")].filter(Boolean).join(" · ");
+  const pool = published.filter((it) => /wind/i.test(it.segment) && now - Date.parse(it.date) < 30 * 36e5)
+    .map((it) => ({ it, s: it.score + Math.min(20, 5 * ((it.n ?? 1) - 1)) + (it.brief ? 5 : 0) + (it.facts ? 3 : 0) }))
+    .sort((a, b) => b.s - a.s);
+  const COMMON = new Set("wind farm farms offshore onshore energy power project projects turbine turbines new with from for the and its into will more than first gw mw renewable renewables capacity plan plans".split(" "));
+  const words = (t) => new Set(t.toLowerCase().normalize("NFD").replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length > 2 && !COMMON.has(w)));
+  const picks = [], perCountry = new Map(), seen = [];
+  for (const { it } of pool) {
+    const w = words(it.title);
+    if (seen.some((o) => [...w].filter((x) => o.has(x)).length >= 2)) continue;
+    seen.push(w);
+    const c = it.countries?.[0] ?? "";
+    if (c && (perCountry.get(c) ?? 0) >= 3) continue;
+    perCountry.set(c, (perCountry.get(c) ?? 0) + 1);
+    picks.push({ id: it.id, title: it.title, url: it.url, source: it.source, date: it.date, where: (it.countries ?? []).slice(0, 2).join(", ") || it.region || "", segment: it.segment, point: line(it).length > 14 ? line(it) : "" });
+    if (picks.length === 10) break;
+  }
+  if (picks.length < 5 && prev) return;
+  await writeFile(FILE, JSON.stringify({ day, made: new Date(now).toISOString(), items: picks }));
+  console.log(`morning brief for ${day}: ${picks.length} stories`);
+}
