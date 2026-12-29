@@ -56,6 +56,7 @@ const DEFAULT_VIEWS = [
   { name: "Policy & auctions", f: { topic: ["Policy & regulation", "Auctions & tenders"] } },
   { name: "Europe wind", f: { segment: WIND, region: ["Europe"] } },
 ];
+const POLICY = ["Policy & regulation", "Auctions & tenders", "Legal & permitting"];
 const SEG_DOT = { "Offshore wind": "s-off", "Floating wind": "s-flo", "Onshore wind": "s-on", "Wind (general)": "s-wind" };
 
 let data = { items: [], generated: null, mode: "keywords" };
@@ -79,7 +80,7 @@ function encodeState() {
 }
 function decodeState(str) {
   const p = new URLSearchParams(str);
-  state.tab = ["brief", "latest", "saved"].includes(p.get("tab")) ? p.get("tab") : "brief";
+  state.tab = ["brief", "latest", "policy", "map", "saved"].includes(p.get("tab")) ? p.get("tab") : "brief";
   state.range = [24, 48, 168].includes(+p.get("range")) ? +p.get("range") : 24;
   state.q = p.get("q") ?? "";
   state.f = {};
@@ -102,6 +103,7 @@ function matches(it, skip) {
     const hay = `${it.title} ${it.brief ?? ""} ${it.source} ${(it.companies ?? []).join(" ")} ${(it.countries ?? []).join(" ")}`.toLowerCase();
     if (!state.q.toLowerCase().split(/\s+/).every((w) => hay.includes(w))) return false;
   }
+  if (state.tab === "policy" && !POLICY.includes(it.topic)) return false;
   for (const fc of FACETS) {
     if (fc.key === skip) continue;
     const want = state.f[fc.key];
@@ -112,7 +114,7 @@ function matches(it, skip) {
 const pool = () => (state.tab === "saved" ? Object.values(saved) : data.items.filter(allowed));
 function visible() {
   const list = pool().filter((it) => matches(it));
-  if (state.tab === "brief") list.sort((a, b) => eff(b) - eff(a));
+  if (state.tab === "brief" || state.tab === "policy" || state.tab === "map") list.sort((a, b) => eff(b) - eff(a));
   else if (state.tab === "saved") list.sort((a, b) => (b.savedAt ?? 0) - (a.savedAt ?? 0));
   else list.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
   return list;
@@ -218,6 +220,7 @@ function renderFacets() {
 }
 
 function storyRow(it, i) {
+  const ranked = state.tab === "brief" || state.tab === "policy";
   const lead = state.tab === "brief" && i === 0 && !activeCount();
   const cap = capacity(it);
   const tags = [
@@ -228,8 +231,8 @@ function storyRow(it, i) {
   const isNew = lastVisit && Date.parse(it.date) > lastVisit && !read.has(it.id);
   return h("li", { class: `story${lead ? " lead" : ""}${read.has(it.id) ? " read" : ""}${onWatch(it) ? " watch" : ""}`, id: "s-" + it.id },
     h("div", {},
-      h("div", { class: "rank", "aria-hidden": "true" }, state.tab === "brief" ? i + 1 : ""),
-      state.tab !== "brief" ? h("div", { class: "when" }, ago(it.date)) : null),
+      h("div", { class: "rank", "aria-hidden": "true" }, ranked ? i + 1 : ""),
+      !ranked ? h("div", { class: "when" }, ago(it.date)) : null),
     h("div", {},
       h("h3", {}, h("a", { href: safeUrl(it.url), target: prefs.newTab ? "_blank" : null, rel: "noopener", onclick: () => markRead(it), onauxclick: () => markRead(it) }, it.title)),
       it.brief ? h("p", { class: "brief" }, it.brief) : null,
@@ -250,8 +253,10 @@ function renderList() {
   const rangeTxt = state.range === 168 ? "7 days" : `${state.range} hours`;
   $("#status").textContent = !data.generated ? "" :
     state.tab === "saved" ? (all.length ? `${all.length} saved ${all.length === 1 ? "story" : "stories"}` : "") :
-    all.length ? `${state.tab === "brief" ? `Top ${Math.min(shown.length, all.length)} of ${all.length}` : all.length} ${all.length === 1 ? "story" : "stories"} from the last ${rangeTxt}${state.tab === "brief" ? ", ranked by importance" : ""}` : "";
+    all.length ? `${state.tab === "brief" || state.tab === "policy" ? `Top ${Math.min(shown.length, all.length)} of ${all.length}` : all.length} ${all.length === 1 ? "story" : "stories"} from the last ${rangeTxt}${state.tab === "policy" ? " on policy, auctions and permitting" : ""}${state.tab === "brief" || state.tab === "policy" ? ", ranked by importance" : ""}` : "";
   if (!data.generated) return $("#list").replaceChildren(...Array.from({ length: 6 }, () => h("li", { class: "skeleton" })));
+  $("#bigmap").hidden = state.tab !== "map";
+  if (state.tab === "map") { $("#more").hidden = true; return renderBigMap(all); }
   if (!all.length) {
     const empty = state.tab === "saved" && !activeCount()
       ? h("li", { class: "empty" }, h("h3", {}, "Nothing saved yet"), h("p", {}, "Use the star on any story to keep it here. Saved stories stay on this device even after they leave the weekly feed."))
@@ -274,6 +279,7 @@ function renderEdition() {
 let lastFocus = null;
 function closeDetail() {
   if ($("#detail").hidden) return;
+  detailMap?.remove(); detailMap = null;
   $("#detail").hidden = true; $("#scrim").hidden = true;
   lastFocus?.focus?.();
 }
@@ -292,6 +298,7 @@ async function openDetail(it) {
     row("Status", f.status);
     row("Location", [f.location, f.country].filter(Boolean).join(", "));
     row("Developers & owners", f.owners?.length ? f.owners.map((o) => h("div", {}, o.name, o.stake ? h("span", { class: "sub" }, ` · ${o.stake}`) : null)) : null);
+    row("Operator", f.operator);
     row("Turbines", f.turbines);
     row("Grid connection", f.grid);
     row("Offtake", f.offtake);
@@ -320,9 +327,8 @@ async function openDetail(it) {
     cap ? h("div", { class: "headline-fact" }, h("strong", {}, cap), h("span", {}, f?.capacity_mw ? "project capacity" : "mentioned in the headline")) : null,
     h("h3", {}, f ? "Project sheet" : "At a glance"),
     h("dl", { class: "facts" }, rows),
-    f ? null : h("p", { class: "note" }, data.mode === "ai"
-      ? "A full project sheet (owners, grid connection, auction and price) is researched each day for the leading wind project stories."
-      : "Full project sheets (owners, grid connection, auction and price) appear here once the AI editor is switched on."),
+    h("p", { class: "note" }, f ? (f.origin === "Wikipedia" ? "Project data looked up on Wikipedia; it may lag behind the news. Sources below." : "Project data researched on the web. Sources below.")
+      : "No public project record was matched to this story yet."),
     mapBox,
     h("h3", {}, coverage.length > 1 ? `Coverage · ${coverage.length} outlets` : "Source"),
     h("ul", { class: "coverage" }, coverage.map((s) => h("li", {}, h("a", { href: safeUrl(s.u), target: "_blank", rel: "noopener" }, s.n), h("span", {}, "Open ↗")))),
@@ -330,31 +336,72 @@ async function openDetail(it) {
   );
   el.hidden = false; $("#scrim").hidden = false; el.scrollTop = 0; el.focus();
 
+  const loc = await locate(it);
+  if (!loc || $("#detail").hidden) return;
+  const L = await leaflet();
+  const box = h("div", { class: "lmap" });
+  put(mapBox, h("h3", {}, "Where"), box,
+    h("p", { class: "map-cap" }, `${loc.label}${cap ? ` · ${cap}` : ""}${loc.level === "site" ? "" : loc.level === "region" ? " · region named in the headline, not the exact site" : " · country only; no site located yet"}`));
+  const map = L.map(box, { scrollWheelZoom: false }).setView([loc.lat, loc.lon], { site: 8, region: 6, country: 4 }[loc.level]);
+  tiles(L).addTo(map);
+  marker(L, loc, it).addTo(map);
+  detailMap?.remove(); detailMap = map;
+}
+
+// ---------- maps ----------
+let leafletP, detailMap, bigMap, bigLayer;
+function leaflet() {
+  return (leafletP ??= new Promise((ok, fail) => {
+    document.head.append(h("link", { rel: "stylesheet", href: "vendor/leaflet.css" }));
+    const sc = h("script", { src: "vendor/leaflet.js" });
+    sc.onload = () => ok(window.L); sc.onerror = fail;
+    document.head.append(sc);
+  }));
+}
+const tiles = (L) => L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 12, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors' });
+async function locate(it) {
+  const f = it.facts;
+  if (f?.lat != null && f?.lon != null) return { lat: f.lat, lon: f.lon, level: "site", label: [f.project, f.location, f.country].filter(Boolean).slice(0, 2).join(", ") };
+  if (it.geo) return { lat: it.geo.lat, lon: it.geo.lon, level: "region", label: it.geo.label };
   world ??= await fetch("world.json").then((r) => r.json()).catch(() => ({}));
-  const names = (it.countries ?? []).filter((c) => world[c]);
-  const point = f?.lat != null && f?.lon != null ? [((f.lon + 180) / 360) * 1000, ((90 - f.lat) / 180) * 500] : null;
-  const centre = point ?? (names.length ? world[names[0]].c : null);
-  if (!centre) return;
-  const w = point ? 190 : 300, hh = w * 0.56;
-  const x = Math.max(0, Math.min(1000 - w, centre[0] - w / 2)), y = Math.max(0, Math.min(500 - hh, centre[1] - hh / 2));
-  const t = document.createElement("template");
-  t.innerHTML = `<svg viewBox="${x.toFixed(1)} ${y.toFixed(1)} ${w} ${hh.toFixed(1)}" role="img"></svg>`;
-  const s = t.content.firstChild;
-  s.setAttribute("aria-label", `Map: ${[f?.location, ...names].filter(Boolean).join(", ")}`);
-  const NS = "http://www.w3.org/2000/svg";
-  for (const [name, c] of Object.entries(world)) {
-    const p = document.createElementNS(NS, "path");
-    p.setAttribute("d", c.d);
-    if (names.includes(name) || f?.country === name) p.setAttribute("class", "on");
-    s.append(p);
+  const c = (it.countries ?? []).find((n) => world[n]);
+  return c ? { lat: 90 - (world[c].c[1] / 500) * 180, lon: (world[c].c[0] / 1000) * 360 - 180, level: "country", label: c } : null;
+}
+const mwOf = (it) => { if (it.facts?.capacity_mw) return it.facts.capacity_mw; const m = it.title.match(/(\d+(?:[.,]\d+)?)\s?-?\s?(GW|MW)\b/i); return m ? parseFloat(m[1].replace(",", ".")) * (/GW/i.test(m[2]) ? 1000 : 1) : 0; };
+function marker(L, loc, it) {
+  const css = getComputedStyle(document.documentElement);
+  const accent = css.getPropertyValue("--accent").trim(), muted = css.getPropertyValue("--ink-3").trim();
+  const r = Math.min(26, 7 + Math.sqrt(mwOf(it)) / 3.2);
+  const style = loc.level === "site" ? { color: accent, weight: 2, fillColor: accent, fillOpacity: 0.55 }
+    : loc.level === "region" ? { color: accent, weight: 2, fillColor: accent, fillOpacity: 0.12 }
+    : { color: muted, weight: 1.5, dashArray: "4 4", fillColor: muted, fillOpacity: 0.08 };
+  return L.circleMarker([loc.lat, loc.lon], { radius: r, ...style });
+}
+async function renderBigMap(all) {
+  const L = await leaflet();
+  if (!bigMap) { bigMap = L.map($("#bigmap"), { worldCopyJump: true }).setView([30, 10], 2); tiles(L).addTo(bigMap); bigLayer = L.layerGroup().addTo(bigMap); }
+  bigLayer.clearLayers();
+  const pts = [];
+  const seenSpot = new Map();
+  for (const it of all.slice(0, 250)) {
+    const loc = await locate(it);
+    if (!loc) continue;
+    // Fan out stories that share a spot so none hides another.
+    const key = `${loc.lat.toFixed(1)},${loc.lon.toFixed(1)}`, k = seenSpot.get(key) ?? 0;
+    seenSpot.set(key, k + 1);
+    const spread = loc.level === "site" ? 0.05 : loc.level === "region" ? 0.5 : 1.6;
+    const p = { ...loc, lat: loc.lat + Math.sin(k * 2.4) * spread * Math.sqrt(k), lon: loc.lon + Math.cos(k * 2.4) * spread * Math.sqrt(k) * 1.4 };
+    const cap = capacity(it);
+    const tip = h("div", {}, h("b", {}, it.title), h("span", {}, [cap, it.segment, loc.label].filter(Boolean).join(" · ")));
+    marker(L, p, it).bindTooltip(tip, { direction: "top", sticky: true }).on("click", () => openDetail(it)).addTo(bigLayer);
+    pts.push([p.lat, p.lon]);
   }
-  if (point) for (const [cls, r] of [["pulse", w / 22], ["pin", w / 70]]) {
-    const c = document.createElementNS(NS, "circle");
-    c.setAttribute("cx", point[0]); c.setAttribute("cy", point[1]); c.setAttribute("r", r); c.setAttribute("class", cls);
-    s.append(c);
-  }
-  put(mapBox, h("h3", {}, "Where"), h("div", { class: "map" }, s),
-    h("p", { class: "map-cap" }, point ? `${[f.location, f.country].filter(Boolean).join(", ")}${cap ? ` · ${cap}` : ""}` : names.join(", ")));
+  setTimeout(() => { bigMap.invalidateSize(); if (pts.length) bigMap.fitBounds(pts, { padding: [40, 40], maxZoom: 6 }); }, 50);
+  const n = (lv) => 0;
+  put($("#list"), h("li", { class: "map-legend" },
+    h("span", {}, h("i", {}), "Project site"), h("span", {}, h("i", { class: "region" }), "Region named in the story"), h("span", {}, h("i", { class: "country" }), "Country only"),
+    h("span", {}, "Circle size follows the megawatts. Click a circle for the full sheet.")));
+  $("#status").textContent = `${pts.length} of ${all.length} stories placed on the map`;
 }
 
 // ---------- data ----------

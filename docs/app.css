@@ -295,3 +295,22 @@ kbd { font: 500 0.6875rem var(--sans); border: 1px solid var(--rule); border-rad
 :root[data-density="compact"] .story h3 { font-size: 1.12rem; }
 :root[data-density="compact"] .story.lead h3 { font-size: 1.45rem; }
 @media (max-width: 60rem) { .set { grid-template-columns: minmax(0, 1fr); } .switch { justify-self: start; } .tray .btn .label { display: inline; } }
+
+/* Maps */
+.lmap { height: 17rem; border: 1px solid var(--rule); border-radius: 10px; overflow: hidden; background: var(--paper-2); z-index: 0; }
+.bigmap { height: min(70vh, 44rem); margin-top: 1rem; border: 1px solid var(--rule); border-radius: 12px; overflow: hidden; background: var(--paper-2); z-index: 0; position: relative; }
+.leaflet-container { font: inherit; background: var(--paper-2); }
+.leaflet-container a { color: var(--accent-ink); }
+.leaflet-tooltip { font: 500 0.8125rem/1.35 var(--sans); color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: 8px; box-shadow: var(--shadow); padding: 0.4rem 0.6rem; max-width: 18rem; white-space: normal; }
+.leaflet-tooltip::before { display: none; }
+.leaflet-tooltip b { display: block; font-weight: 600; }
+.leaflet-tooltip span { color: var(--ink-3); }
+.leaflet-bar a { background: var(--paper); color: var(--ink); border-color: var(--rule); }
+.leaflet-control-attribution { background: color-mix(in oklch, var(--paper) 85%, transparent) !important; color: var(--ink-3); font-size: 0.6875rem; }
+:root[data-theme="dark"] .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.88) saturate(0.6); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.88) saturate(0.6); } }
+.map-legend { display: flex; flex-wrap: wrap; gap: 0.3rem 1.1rem; margin-top: 0.6rem; font-size: 0.8125rem; color: var(--ink-3); }
+.map-legend i { display: inline-block; width: 0.7rem; height: 0.7rem; border-radius: 50%; margin-right: 0.35rem; vertical-align: -1px; background: var(--accent); }
+.map-legend i.region { background: transparent; border: 2px solid var(--accent); }
+.map-legend i.country { background: transparent; border: 2px dashed var(--ink-3); }
+.tabs { flex-wrap: wrap; row-gap: 0; }

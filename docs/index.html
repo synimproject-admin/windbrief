@@ -77,6 +77,8 @@
       <div class="tabs" role="tablist" aria-label="Story list">
         <button role="tab" data-tab="brief" aria-selected="true">Top stories</button>
         <button role="tab" data-tab="latest" aria-selected="false">Latest</button>
+        <button role="tab" data-tab="policy" aria-selected="false">Energy policy</button>
+        <button role="tab" data-tab="map" aria-selected="false">Map</button>
         <button role="tab" data-tab="saved" aria-selected="false">Saved <span id="savedCount"></span></button>
       </div>
       <div class="range" role="group" aria-label="Time range">
@@ -87,6 +89,7 @@
     </div>
     <div class="applied" id="applied"></div>
     <p class="status" id="status" role="status"></p>
+    <div class="bigmap" id="bigmap" hidden></div>
     <ol class="list" id="list"></ol>
     <button class="btn more" id="more" hidden>Show more stories</button>
     <footer class="foot">
