@@ -62,7 +62,10 @@ export async function enrich(items) {
       if (pg.img) { it.img = pg.img; images++; }
       if (!it.brief && pg.desc) {
         const d = it.lang ? await translateText(pg.desc, it.lang).catch(() => null) : pg.desc;
-        if (d && d.toLowerCase() !== it.title.toLowerCase()) { it.brief = d; briefs++; }
+        // A site-wide tagline says nothing about the story: the text must share a word with the headline.
+        const words = (x) => new Set(x.toLowerCase().match(/[\p{L}\d]{5,}/gu) ?? []);
+        const tw = words(it.title);
+        if (d && d.toLowerCase() !== it.title.toLowerCase() && [...words(d)].some((w) => tw.has(w))) { it.brief = d; briefs++; }
       }
     } catch {}
   };

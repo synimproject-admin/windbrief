@@ -26,7 +26,7 @@ const PREF_DEFAULTS = {
   theme: "system", size: "normal", density: "comfortable", briefs: true,
   startTab: "brief", startRange: 24, startWith: "last", topN: 30, refreshMin: 10,
   hideMarkets: [], watchCountries: "", watchCompanies: "", mutedSources: "", mutedWords: "", minScore: 0,
-  newTab: true, hideRead: false,
+  newTab: true, hideRead: false, trLang: "en",
 };
 let prefs = { ...PREF_DEFAULTS, ...store.get("prefs", {}) };
 const listOf = (str) => String(str ?? "").split(/[,;\n]/).map((x) => x.trim().toLowerCase()).filter(Boolean);
@@ -44,7 +44,10 @@ const safeUrl = (u) => (/^https?:\/\//i.test(u ?? "") ? u : "#");
 const LANGS = { es: "Spanish", pt: "Portuguese", fr: "French", de: "German", it: "Italian", nl: "Dutch", da: "Danish", sv: "Swedish", no: "Norwegian", pl: "Polish", tr: "Turkish", ja: "Japanese", ko: "Korean", "zh-TW": "Chinese", "zh-CN": "Chinese", vi: "Vietnamese" };
 // Non-English articles open already translated to English.
 const enUrl = (u, lang) => (lang && /^https?:\/\//i.test(u ?? "") && !u.includes("news.google.com") ? `https://translate.google.com/translate?sl=auto&tl=en&u=${encodeURIComponent(u)}` : safeUrl(u));
-const linkOf = (it) => enUrl(it.url, it.lang);
+const TR_LANGS = [["en", "English"], ["es", "Español"], ["fr", "Français"], ["pt", "Português"], ["de", "Deutsch"], ["it", "Italiano"]];
+// A full translated copy of the article page, in the language chosen in Settings or next to the button.
+const trUrl = (u) => (/^https?:\/\//i.test(u ?? "") && !u.includes("news.google.com") ? `https://translate.google.com/translate?sl=auto&tl=${prefs.trLang || "en"}&u=${encodeURIComponent(u)}` : null);
+const linkOf = (it) => (it.lang && (prefs.trLang || "en") === "en" ? enUrl(it.url, it.lang) : safeUrl(it.url));
 const srcName = (it) => (it.srcEn ? `${it.source} (${it.srcEn})` : it.source);
 
 const WIND = ["Offshore wind", "Floating wind", "Onshore wind", "Wind (general)"];
@@ -62,6 +65,14 @@ const DEFAULT_VIEWS = [
   { name: "Europe wind", f: { segment: WIND, region: ["Europe"] } },
 ];
 const POLICY = ["Policy & regulation", "Auctions & tenders", "Legal & permitting"];
+const hay = (it) => `${it.title} ${it.brief ?? ""}`;
+// Desks: tabs that each follow one subject across every market.
+const DESKS = {
+  policy: { about: "on policy, legislation, auctions and permitting", test: (it) => POLICY.includes(it.topic) || /\b(law|act|bill|decree|legislation|regulation|parliament|senate|congress|directive|amendment|ruling|court)\b/i.test(it.title) },
+  ministries: { about: "on energy ministries, ministers and regulators", test: (it) => /\b(energy|climate|power|electricity|environment)\s+(minist\w+|secretary|department|commissioner|regulator|agency|czar)|\bminist\w+\s+(of|for)\s+(energy|power|climate|electricity|economy|industry)|department of energy|\bDOE\b|\bDESNZ\b|\bBOEM\b|\bFERC\b|\bMETI\b|\bMNRE\b|reshuffle|cabinet|\b(appoint\w*|named|sworn in|resign\w*|steps down|takes over|new (head|chief|minister|secretary|commissioner))\b.*\b(energy|minist\w+|regulator|agency|department)|\b(energy|minist\w+|regulator|agency|department)\b.*\b(appoint\w*|named|sworn in|resign\w*|steps down|takes over)\b/i.test(hay(it)) },
+  grids: { about: "on power grids and transmission", test: (it) => it.segment === "Grid" || it.topic === "Grid & markets" || /\b(grid|grids|transmission|interconnector|substation|TSO|curtailment|curtailed|HVDC|power lines?|connection queue|export cable)\b/i.test(hay(it)) },
+  electrification: { about: "on electrification and power demand", test: (it) => /\b(electrif\w+|heat pumps?|electric vehicles?|EVs|EV charging|EV (sales|market|adoption)|charging (network|stations?|points?)|data cent(er|re)s?|electricity demand|power demand|load growth|electric (heating|trucks?|buses|arc)|green steel)\b/i.test(hay(it)) },
+};
 const SEG_DOT = { "Offshore wind": "s-off", "Floating wind": "s-flo", "Onshore wind": "s-on", "Wind (general)": "s-wind" };
 
 let data = { items: [], generated: null, mode: "keywords" };
@@ -85,7 +96,7 @@ function encodeState() {
 }
 function decodeState(str) {
   const p = new URLSearchParams(str);
-  state.tab = ["brief", "latest", "policy", "map", "saved"].includes(p.get("tab")) ? p.get("tab") : "brief";
+  state.tab = ["brief", "latest", "policy", "ministries", "grids", "electrification", "map", "saved"].includes(p.get("tab")) ? p.get("tab") : "brief";
   state.range = [24, 48, 168].includes(+p.get("range")) ? +p.get("range") : 24;
   state.q = p.get("q") ?? "";
   state.f = {};
@@ -108,7 +119,7 @@ function matches(it, skip) {
     const hay = `${it.title} ${it.brief ?? ""} ${it.source} ${(it.companies ?? []).join(" ")} ${(it.countries ?? []).join(" ")}`.toLowerCase();
     if (!state.q.toLowerCase().split(/\s+/).every((w) => hay.includes(w))) return false;
   }
-  if (state.tab === "policy" && !POLICY.includes(it.topic)) return false;
+  if (DESKS[state.tab] && !DESKS[state.tab].test(it)) return false;
   for (const fc of FACETS) {
     if (fc.key === skip) continue;
     const want = state.f[fc.key];
@@ -119,7 +130,7 @@ function matches(it, skip) {
 const pool = () => (state.tab === "saved" ? Object.values(saved) : data.items.filter(allowed));
 function visible() {
   const list = pool().filter((it) => matches(it));
-  if (state.tab === "brief" || state.tab === "policy" || state.tab === "map") list.sort((a, b) => eff(b) - eff(a));
+  if (state.tab === "brief" || !!DESKS[state.tab] || state.tab === "map") list.sort((a, b) => eff(b) - eff(a));
   else if (state.tab === "saved") list.sort((a, b) => (b.savedAt ?? 0) - (a.savedAt ?? 0));
   else list.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
   return list;
@@ -225,7 +236,7 @@ function renderFacets() {
 }
 
 function storyRow(it, i) {
-  const ranked = state.tab === "brief" || state.tab === "policy";
+  const ranked = state.tab === "brief" || !!DESKS[state.tab];
   const lead = state.tab === "brief" && i === 0 && !activeCount();
   const cap = capacity(it);
   const tags = [
@@ -239,7 +250,7 @@ function storyRow(it, i) {
       h("div", { class: "rank", "aria-hidden": "true" }, ranked ? i + 1 : ""),
       !ranked ? h("div", { class: "when" }, ago(it.date)) : null),
     h("div", {},
-      h("h3", {}, h("a", { href: linkOf(it), target: prefs.newTab ? "_blank" : null, rel: "noopener", onclick: () => markRead(it), onauxclick: () => markRead(it) }, it.title)),
+      h("h3", {}, h("a", { href: safeUrl(it.url), onclick: (e) => { if (e.metaKey || e.ctrlKey) return markRead(it); e.preventDefault(); openDetail(it); }, onauxclick: () => markRead(it) }, it.title)),
       it.brief ? h("p", { class: "brief" }, it.brief) : null,
       h("div", { class: "meta" },
         h("span", { class: "src" }, srcName(it)),
@@ -249,6 +260,8 @@ function storyRow(it, i) {
         cap ? [h("span", { class: "sep" }), h("span", { class: "cap" }, cap)] : null,
         h("span", { class: "sep" }), ...tags.flatMap((t, j) => (j ? [h("span", { class: "sep" }), t] : [t])),
         h("span", { class: "push" },
+          h("a", { class: "copy-one", href: safeUrl(it.url), target: "_blank", rel: "noopener", onclick: () => markRead(it) }, "Open original"),
+          trUrl(it.url) ? h("a", { class: "copy-one tr", href: trUrl(it.url), target: "_blank", rel: "noopener", onclick: () => markRead(it) }, "Translate") : null,
           h("button", { class: "copy-one", title: "Copy this story as a bullet point", onclick: () => copyBullets([it]) }, "Copy"),
           h("button", { class: "more-info", onclick: () => openDetail(it) }, "More info", svg(ICON.arrow))))),
     h("div", { class: "acts" },
@@ -261,9 +274,11 @@ function renderList() {
   const rangeTxt = state.range === 168 ? "7 days" : `${state.range} hours`;
   $("#status").textContent = !data.generated ? "" :
     state.tab === "saved" ? (all.length ? `${all.length} saved ${all.length === 1 ? "story" : "stories"}` : "") :
-    all.length ? `${state.tab === "brief" || state.tab === "policy" ? `Top ${Math.min(shown.length, all.length)} of ${all.length}` : all.length} ${all.length === 1 ? "story" : "stories"} from the last ${rangeTxt}${state.tab === "policy" ? " on policy, auctions and permitting" : ""}${state.tab === "brief" || state.tab === "policy" ? ", ranked by importance" : ""}` : "";
+    all.length ? `${state.tab === "brief" || !!DESKS[state.tab] ? `Top ${Math.min(shown.length, all.length)} of ${all.length}` : all.length} ${all.length === 1 ? "story" : "stories"} from the last ${rangeTxt}${DESKS[state.tab] ? " " + DESKS[state.tab].about : ""}${state.tab === "brief" || !!DESKS[state.tab] ? ", ranked by importance" : ""}` : "";
   if (!data.generated) return $("#list").replaceChildren(...Array.from({ length: 6 }, () => h("li", { class: "skeleton" })));
   $("#bigmap").hidden = state.tab !== "map";
+  const cur = document.querySelector('.tabs [aria-selected="true"]'), strip = cur?.parentElement;
+  if (cur && strip.scrollWidth > strip.clientWidth) strip.scrollTo({ left: cur.offsetLeft - strip.clientWidth / 2 + cur.offsetWidth / 2, behavior: "smooth" });
   if (state.tab === "map") { $("#more").hidden = true; return renderBigMap(all); }
   if (!all.length) {
     const empty = state.tab === "saved" && !activeCount()
@@ -337,14 +352,24 @@ async function openDetail(it) {
   const pic = it.img ? h("img", { class: "pic", src: it.img, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : null;
   if (pic) pic.onerror = () => pic.remove();
   mapBox.className = "sec sec-where";
+  // Key points: the summary sentence by sentence, then the hard facts of the project.
+  const points = (it.brief ?? "").replace(/…$/, "").split(/(?<=[.!?。])\s+(?=[A-Z0-9“"'‘(\[])/).map((x) => x.trim()).filter((x) => x.length > 25).slice(0, 4);
+  if (f) {
+    if (f.capacity_mw) points.push(`${f.project}: ${f.capacity_mw.toLocaleString("en-GB")} MW${f.technology ? `, ${f.technology.toLowerCase()}` : ""}${f.status ? `, ${f.status.toLowerCase()}` : ""}.`);
+    if (f.owners?.length) points.push(`Owned by ${f.owners.map((o) => o.name + (o.stake ? ` (${o.stake})` : "")).join(", ")}${f.operator ? `; operated by ${f.operator}` : ""}.`);
+    if (f.location || f.country) points.push(`Located in ${[f.location, f.country].filter(Boolean).join(", ")}${f.commissioning ? `; start ${f.commissioning}` : ""}.`);
+  } else if (cap) points.push(`Capacity mentioned in the headline: ${cap}.`);
+  if (coverage.length > 1) points.push(`Also reported by ${coverage.slice(1, 4).map((c) => c.n).join(", ")}${coverage.length > 4 ? ` and ${coverage.length - 4} more` : ""}.`);
   put(el,
     h("div", { class: "detail-top" }, h("span", {}, `${srcName(it)} · ${ago(it.date)} ago`), h("button", { class: "icon-btn", "aria-label": "Close details", onclick: closeDetail }, svg(ICON.close))),
     h("h2", {}, it.title),
     it.lang ? h("p", { class: "orig" }, `Translated from ${LANGS[it.lang] ?? it.lang}. Original: `, h("a", { href: safeUrl(it.url), target: "_blank", rel: "noopener" }, it.orig ?? "open")) : null,
     pic,
-    it.brief ? h("p", { class: "brief" }, it.brief) : null,
+    points.length ? h("section", { class: "sec sec-points" }, h("h3", {}, "Key points"), h("ul", { class: "points" }, points.map((x) => h("li", {}, x)))) : null,
     h("div", { class: "cta" },
-      h("a", { class: "btn", href: linkOf(it), target: "_blank", rel: "noopener", onclick: () => markRead(it) }, it.lang ? "Read in English" : "Read the article", svg(ICON.arrow)),
+      h("a", { class: it.lang ? "btn line" : "btn", href: safeUrl(it.url), target: "_blank", rel: "noopener", onclick: () => markRead(it) }, "Open original", svg(ICON.arrow)),
+      trUrl(it.url) ? h("a", { class: it.lang ? "btn" : "btn line", id: "trBtn", href: trUrl(it.url), target: "_blank", rel: "noopener", onclick: () => markRead(it) }, "Translate") : h("span", { class: "btn line off", title: "The publisher link for this story is still being resolved. Try again in half an hour." }, "Translate soon"),
+      h("select", { class: "tr-lang", "aria-label": "Translate to", onchange: (e) => { prefs.trLang = e.target.value; const { _wc, _wco, _ms, _mw, ...clean } = prefs; store.set("prefs", clean); const b = $("#trBtn"); if (b) b.href = trUrl(it.url); render(); } }, TR_LANGS.map(([v, n]) => h("option", { value: v, selected: v === (prefs.trLang || "en") ? "" : null }, n))),
       h("button", { class: "btn line", onclick: () => copyBullets([it]) }, "Copy as bullet"),
       h("button", { class: "btn ghost", onclick: () => shareOne("mail", it) }, "Email"),
       h("button", { class: "btn ghost", onclick: () => shareOne("wa", it) }, "WhatsApp"),
@@ -407,7 +432,7 @@ function marker(L, loc, it) {
 }
 async function renderBigMap(all) {
   const L = await leaflet();
-  if (!bigMap) { bigMap = L.map($("#bigmap"), { worldCopyJump: true }).setView([30, 10], 2); tiles(L).addTo(bigMap); bigLayer = L.layerGroup().addTo(bigMap); }
+  if (!bigMap) { bigMap = L.map($("#bigmap"), { worldCopyJump: true, minZoom: Math.max(1, Math.ceil(Math.log2($("#bigmap").clientHeight / 256))), maxBounds: [[-85, -Infinity], [85, Infinity]], maxBoundsViscosity: 1 }).setView([30, 10], 2); tiles(L).addTo(bigMap); bigLayer = L.layerGroup().addTo(bigMap); }
   bigLayer.clearLayers();
   const pts = [];
   const seenSpot = new Map();
@@ -622,6 +647,7 @@ function openSettings() {
       txt("mutedSources", "Sources to mute", "Exact outlet names, separated by commas.", "Example Daily, Another Outlet"),
       txt("mutedWords", "Words to mute", "Headlines containing any of these are hidden.", "sponsored, webinar"),
       sel("minScore", "Minimum importance", [[0, "Show everything"], [40, "Skip minor items"], [55, "Solid industry news and above"], [70, "Major stories only"]]),
+      sel("trLang", "Translate articles to", TR_LANGS, "Used by every Translate button."),
       sw("hideRead", "Hide stories I've opened")),
     group("Reading", null,
       sw("newTab", "Open articles in a new tab")),
