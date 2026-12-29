@@ -10,7 +10,7 @@ import { classifyWithAI } from "./ai.mjs";
 import { addFactSheets } from "./facts.mjs";
 
 const ROOT = new URL("..", import.meta.url);
-const STORE = new URL("data/store.json", ROOT);
+const STORE = new URL("docs/data/store.json", ROOT);
 const OUT = new URL("docs/data/news.json", ROOT);
 const KEEP_DAYS = 7;
 const DAY = 864e5;
@@ -237,7 +237,6 @@ async function main() {
   }
 
   const clean = items.map(({ _t, ...it }) => it).sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
-  await mkdir(new URL("data/", ROOT), { recursive: true });
   await mkdir(new URL("docs/data/", ROOT), { recursive: true });
   await writeFile(STORE, JSON.stringify({ meta: store.meta, items: clean }));
   const published = clean.filter((it) => !it.hidden).map(({ snippet, seen, cls, hidden, ...it }) => it);

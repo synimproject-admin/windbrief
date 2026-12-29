@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths-ignore: ["data/**", "docs/data/**"]
+    paths-ignore: ["docs/data/**"]
 
 permissions:
   contents: write
@@ -26,11 +26,22 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci --omit=dev
+      - name: Restore the live edition
+        # The published site is the working memory between runs; the copy in git is a daily backup.
+        run: |
+          url="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data/store.json"
+          if curl -fsSL --retry 3 --retry-delay 5 -o /tmp/store.json "$url" && node -e 'JSON.parse(require("fs").readFileSync("/tmp/store.json","utf8")).items.length' ; then
+            cp /tmp/store.json docs/data/store.json
+          else
+            echo "Live edition not reachable; starting from the backup in git."
+          fi
       - name: Gather and classify news
         run: node scripts/update.mjs
         continue-on-error: true
@@ -38,13 +49,16 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           WINDBRIEF_MODEL: ${{ vars.WINDBRIEF_MODEL }}
           WINDBRIEF_FACTS_PER_DAY: ${{ vars.WINDBRIEF_FACTS_PER_DAY }}
-      - name: Save the edition
+      - name: Daily backup of the edition
         run: |
-          git config user.name "windbrief-bot"
-          git config user.email "windbrief-bot@users.noreply.github.com"
-          git add data docs/data
-          git diff --cached --quiet || git commit -q -m "Update edition"
-          git pull -q --rebase origin main && git push -q origin HEAD:main
+          last=$(git log -1 --format=%ct -- docs/data || echo 0)
+          if [ $(( $(date +%s) - ${last:-0} )) -gt 72000 ]; then
+            git config user.name "windbrief-bot"
+            git config user.email "windbrief-bot@users.noreply.github.com"
+            git add docs/data
+            git diff --cached --quiet || git commit -q -m "Daily edition backup"
+            git push -q origin HEAD:main || echo "Backup push skipped; will retry on the next run."
+          fi
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

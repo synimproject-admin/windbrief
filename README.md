@@ -8,6 +8,7 @@ filters by market, topic, region, country, company and source. Installable as an
 - `scripts/ai.mjs` and `scripts/facts.mjs` add ranking, one-line briefs and project fact sheets
   when the `ANTHROPIC_API_KEY` repository secret is set. Without it, keyword tagging is used.
 - `.github/workflows/update.yml` runs the update twice an hour and publishes `docs/` to GitHub Pages.
+  The live site carries the state between runs; git keeps one backup a day.
 
 Optional repository variables: `WINDBRIEF_MODEL` (default `claude-haiku-5-5`) and
 `WINDBRIEF_FACTS_PER_DAY` (default `10`).
