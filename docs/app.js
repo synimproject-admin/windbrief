@@ -348,7 +348,7 @@ function storyRow(it, i) {
         h("span", { class: "src" }, srcName(it)),
         it.lang ? h("span", { class: "lang", title: it.orig ?? "" }, `Translated from ${LANGS[it.lang] ?? it.lang}`) : null,
         (it.n ?? 1) > 1 ? h("span", {}, `+${it.n - 1} more`) : null,
-        h("span", { class: "sep" }), isNew ? h("span", { class: "new-tag" }, "New") : null, h("span", { class: "ago" + hot }, ago(it.date) + " ago"),
+        ranked ? [h("span", { class: "sep" }), isNew ? h("span", { class: "new-tag" }, "New") : null, h("span", { class: "ago" + hot }, ago(it.date) + " ago")] : null,
         cap ? [h("span", { class: "sep" }), h("span", { class: "cap" }, cap)] : null,
         h("span", { class: "x tags" }, h("span", { class: "sep" }), ...tags.flatMap((t, j) => (j ? [h("span", { class: "sep" }), t] : [t]))),
         h("span", { class: "push x" },
@@ -374,6 +374,9 @@ function renderList() {
   if (!data.generated) return $("#list").replaceChildren(...Array.from({ length: 6 }, () => h("li", { class: "skeleton" })));
   if (!$("#bigmap")) { if (!sessionStorage.getItem("wb.reloaded")) { sessionStorage.setItem("wb.reloaded", "1"); location.reload(); } return; }
   $("#bigmap").hidden = state.tab !== "map";
+  for (const b of document.querySelectorAll(".mode button")) b.setAttribute("aria-pressed", String((b.dataset.mode === "map") === (state.tab === "map")));
+  document.querySelector(".tabs").hidden = state.tab === "map";
+  { const oa = $("#openAll"); if (oa) oa.style.display = state.tab === "map" ? "none" : ""; }
   const cur = document.querySelector('.tabs [aria-selected="true"]'), strip = cur?.parentElement;
   if (cur && strip.scrollWidth > strip.clientWidth) strip.scrollTo({ left: cur.offsetLeft - strip.clientWidth / 2 + cur.offsetWidth / 2, behavior: "smooth" });
   document.documentElement.dataset.view = ["auctions", "signals", "data"].includes(state.tab) ? state.tab : "";
@@ -685,6 +688,11 @@ if (location.hash.length > 1) decodeState(location.hash.slice(1));
 else if (prefs.startWith === "last") decodeState(store.get("state", ""));
 else { state.tab = prefs.startTab; state.range = prefs.startRange; const v = views.find((x) => x.name === prefs.startWith); if (v) state.f = structuredClone(v.f); }
 for (const b of document.querySelectorAll(".tabs button[data-tab]")) b.addEventListener("click", () => { state.tab = b.dataset.tab; state.limit = prefs.topN; render(); });
+for (const b of document.querySelectorAll(".mode button")) b.addEventListener("click", () => {
+  if (b.dataset.mode === "map") { if (state.tab !== "map") state.newsTab = state.tab; state.tab = "map"; }
+  else if (state.tab === "map") state.tab = state.newsTab ?? "brief";
+  state.limit = prefs.topN; render();
+});
 for (const b of document.querySelectorAll(".range button")) b.addEventListener("click", () => { state.range = +b.dataset.range; state.limit = prefs.topN; render(); });
 let qTimer;
 $("#q").addEventListener("input", (e) => { clearTimeout(qTimer); qTimer = setTimeout(() => { state.q = e.target.value.trim(); state.limit = prefs.topN; render(); }, 140); });
@@ -1177,7 +1185,7 @@ function openSettings() {
       sel("density", "Spacing", [["comfortable", "Comfortable"], ["compact", "Compact, more stories per screen"]]),
       sw("briefs", "Show summaries", "The one-line brief under each headline.")),
     group("What is on screen", "Switch off what you do not use. Top stories always stays.",
-      h("div", { class: "set wide" }, h("div", { class: "lab" }, "Tabs to show"), h("div", { class: "checks" }, TAB_NAMES.filter(([k]) => k !== "brief").map(([k, t]) => { const b = h("button", { class: "chip", "aria-pressed": String(!prefs.hideTabs.includes(k)), onclick: () => { const on = prefs.hideTabs.includes(k); save("hideTabs", on ? prefs.hideTabs.filter((x) => x !== k) : [...prefs.hideTabs, k]); b.setAttribute("aria-pressed", String(on)); if (!on && state.tab === k) { state.tab = "brief"; render(); } } }, t); return b; }))),
+      h("div", { class: "set wide" }, h("div", { class: "lab" }, "Tabs to show"), h("div", { class: "checks" }, TAB_NAMES.filter(([k]) => k !== "brief" && k !== "map").map(([k, t]) => { const b = h("button", { class: "chip", "aria-pressed": String(!prefs.hideTabs.includes(k)), onclick: () => { const on = prefs.hideTabs.includes(k); save("hideTabs", on ? prefs.hideTabs.filter((x) => x !== k) : [...prefs.hideTabs, k]); b.setAttribute("aria-pressed", String(on)); if (!on && state.tab === k) { state.tab = "brief"; render(); } } }, t); return b; }))),
       sw("glance", "Figures at the top", "Stories, countries and megawatts for what is on screen."),
       sw("where", "Country above each headline"),
       sw("thumbs", "Pictures in the list"),

@@ -754,3 +754,10 @@ mark { background: color-mix(in oklch, var(--gold) 30%, transparent); color: inh
 .fw-pick .chip[aria-pressed="true"]::before { content: "✓"; }
 #savedCount.hot { color: var(--fresh); font-weight: 600; }
 @media (max-width: 60rem) { .fw ol li { grid-template-columns: 3rem minmax(0, 1fr); } .fw-src { display: none; } .fw-add, .fw-add input { width: 100%; } }
+
+/* News / Map switch */
+.mode { display: inline-flex; border: 1px solid var(--rule); border-radius: 9px; padding: 3px; margin-bottom: 0.9rem; }
+.mode button { padding: 0.4rem 1.4rem; border-radius: 6px; font-weight: 600; font-size: 0.9375rem; color: var(--ink-2); }
+.mode button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.tabs[hidden] { display: none; }
+@media (max-width: 60rem) { .mode { display: flex; } .mode button { flex: 1; padding: 0.6rem 1rem; } }

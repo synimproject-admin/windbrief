@@ -78,6 +78,10 @@
   </aside>
 
   <main class="main" id="stories">
+    <div class="mode" role="group" aria-label="View">
+      <button data-mode="news" aria-pressed="true">News</button>
+      <button data-mode="map" aria-pressed="false">Map</button>
+    </div>
     <div class="toolbar">
       <div class="tabs" role="tablist" aria-label="Story list">
         <button role="tab" data-tab="brief" aria-selected="true">Top stories</button>
@@ -89,7 +93,6 @@
         <button role="tab" data-tab="electrification" aria-selected="false">Electrification</button>
         <button role="tab" data-tab="auctions" aria-selected="false">Auctions</button>
         <button role="tab" data-tab="data" aria-selected="false">Data</button>
-        <button role="tab" data-tab="map" aria-selected="false">Map</button>
         <button role="tab" data-tab="saved" aria-selected="false">Saved <span id="savedCount"></span></button>
       </div>
       <div class="range" role="group" aria-label="Time range">
