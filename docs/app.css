@@ -708,3 +708,11 @@ mark { background: color-mix(in oklch, var(--gold) 30%, transparent); color: inh
 .sg-story:hover { color: var(--accent-ink); }
 .sig-tease i { color: var(--fresh) !important; font-weight: 600; }
 @media (max-width: 60rem) { .sg-rows { grid-template-columns: minmax(0, 1fr); } .sg-row { grid-template-columns: 3.6rem minmax(0, 1fr); gap: 0.7rem; } .sg-x { font-size: 1.25rem; } }
+
+/* ---------- map layers ---------- */
+.leaflet-container.sat .leaflet-tile-pane { filter: none !important; }
+.leaflet-control-layers { background: var(--paper); color: var(--ink); border: 1px solid var(--rule) !important; border-radius: 9px; box-shadow: var(--shadow); font: 500 0.8125rem/1.5 var(--sans); }
+.leaflet-control-layers-toggle { width: 2.4rem !important; height: 2.4rem !important; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23667' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 3 8l9 5 9-5-9-5z'/%3E%3Cpath d='m3 12.5 9 5 9-5'/%3E%3Cpath d='m3 17 9 5 9-5'/%3E%3C/svg%3E") !important; background-size: 1.35rem !important; }
+.leaflet-control-layers-expanded { padding: 0.55rem 0.8rem 0.55rem 0.7rem; }
+.leaflet-control-layers label { margin: 0.15rem 0; cursor: pointer; }
+.leaflet-control-layers-selector { accent-color: var(--accent); margin-right: 0.4rem; }

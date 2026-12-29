@@ -471,7 +471,7 @@ async function openDetail(it) {
   put(mapBox, h("h3", {}, "Where"), box,
     h("p", { class: "map-cap" }, `${loc.label}${cap ? ` · ${cap}` : ""}${loc.level === "site" ? "" : loc.level === "region" ? " · region named in the headline, not the exact site" : " · country only; no site located yet"}`));
   const map = L.map(box, { scrollWheelZoom: true }).setView([loc.lat, loc.lon], { site: 8, region: 6, country: 4 }[loc.level]);
-  tiles(L).addTo(map);
+  tiles(L, map);
   marker(L, loc, it).addTo(map);
   detailMap?.remove(); detailMap = map;
 }
@@ -486,7 +486,21 @@ function leaflet() {
     document.head.append(sc);
   }));
 }
-const tiles = (L) => L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors' });
+// Map backgrounds: a quiet one by default so pins and titles read first; the layers button offers the rest.
+const tiles = (L, map) => {
+  const osm = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors', esri = "https://server.arcgisonline.com/ArcGIS/rest/services";
+  const bases = {
+    Clean: L.layerGroup([L.tileLayer(`${esri}/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}`, { maxZoom: 16, attribution: "Map &copy; Esri, HERE, Garmin, OpenStreetMap contributors" }), L.tileLayer(`${esri}/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}`, { maxZoom: 16 })]),
+    "No labels": L.tileLayer(`${esri}/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}`, { maxZoom: 16, attribution: "Map &copy; Esri, HERE, Garmin, OpenStreetMap contributors" }),
+    Detailed: L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18, attribution: osm }),
+    Satellite: L.tileLayer(`${esri}/World_Imagery/MapServer/tile/{z}/{y}/{x}`, { maxZoom: 18, attribution: "Imagery &copy; Esri, Maxar, Earthstar Geographics" }),
+  };
+  const pick = bases[store.get("mapBase", "Clean")] ? store.get("mapBase", "Clean") : "Clean";
+  bases[pick].addTo(map);
+  map.getContainer().classList.toggle("sat", pick === "Satellite");
+  L.control.layers(bases, null, { position: "topright", collapsed: true }).addTo(map);
+  map.on("baselayerchange", (e) => { store.set("mapBase", e.name); map.getContainer().classList.toggle("sat", e.name === "Satellite"); });
+};
 async function locate(it) {
   const f = it.facts;
   if (f?.lat != null && f?.lon != null) return { lat: f.lat, lon: f.lon, level: "site", label: [f.project, f.location, f.country].filter(Boolean).slice(0, 2).join(", ") };
@@ -535,7 +549,7 @@ function marker(L, loc, it) {
 }
 async function renderBigMap(all) {
   const L = await leaflet();
-  if (!bigMap) { bigMap = L.map($("#bigmap"), { worldCopyJump: true, minZoom: Math.max(1, Math.ceil(Math.log2($("#bigmap").clientHeight / 256))), maxBounds: [[-85, -Infinity], [85, Infinity]], maxBoundsViscosity: 1 }).setView([30, 10], 2); tiles(L).addTo(bigMap); bigLayer = L.layerGroup().addTo(bigMap); }
+  if (!bigMap) { bigMap = L.map($("#bigmap"), { worldCopyJump: true, minZoom: Math.max(1, Math.ceil(Math.log2($("#bigmap").clientHeight / 256))), maxBounds: [[-85, -Infinity], [85, Infinity]], maxBoundsViscosity: 1 }).setView([30, 10], 2); tiles(L, bigMap); bigLayer = L.layerGroup().addTo(bigMap); }
   bigLayer.clearLayers();
   const pts = [];
   const seenSpot = new Map(), used = new Map();
@@ -834,7 +848,7 @@ async function openCountry(c) {
   const L = await leaflet(), pts = [];
   detailMap?.remove();
   const map = detailMap = L.map(box, { scrollWheelZoom: true });
-  tiles(L).addTo(map);
+  tiles(L, map);
   for (const it of all.slice(0, 80)) { const loc = await locate(it); if (!loc || loc.level === "country") continue; const m = marker(L, loc, it); m.options.title = ""; m.bindTooltip(it.title, { direction: "top" }).on("click", () => openDetail(it)).addTo(map); pts.push([loc.lat, loc.lon]); }
   if (pts.length) map.fitBounds(pts, { padding: [40, 40], maxZoom: 7 });
   else { world ??= await fetch("world.json").then((r) => r.json()).catch(() => ({})); const w = world[c]; w ? map.setView([90 - (w.c[1] / 500) * 180, (w.c[0] / 1000) * 360 - 180], 4) : mapSec.remove(); }
