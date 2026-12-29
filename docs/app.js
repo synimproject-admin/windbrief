@@ -24,6 +24,7 @@ const store = {
 };
 const PREF_DEFAULTS = {
   theme: "system", size: "normal", density: "comfortable", briefs: true,
+  where: true, thumbs: true, glance: true, rowLinks: true, hideTabs: [],
   startTab: "brief", startRange: 24, startWith: "last", topN: 30, refreshMin: 10,
   hideMarkets: [], watchCountries: "", watchCompanies: "", mutedSources: "", mutedWords: "", minScore: 0,
   newTab: true, hideRead: false, trLang: "en",
@@ -35,6 +36,8 @@ function applyPrefs() {
   prefs.theme === "system" ? delete r.dataset.theme : (r.dataset.theme = prefs.theme);
   prefs.size === "normal" ? delete r.dataset.size : (r.dataset.size = prefs.size);
   r.dataset.density = prefs.density; r.dataset.briefs = prefs.briefs ? "on" : "off";
+  r.dataset.where = prefs.where ? "on" : "off"; r.dataset.thumbs = prefs.thumbs ? "on" : "off"; r.dataset.rowlinks = prefs.rowLinks ? "on" : "off";
+  for (const b of document.querySelectorAll(".tabs button[data-tab]")) b.hidden = (prefs.hideTabs ?? []).includes(b.dataset.tab);
   prefs._wc = listOf(prefs.watchCountries); prefs._wco = listOf(prefs.watchCompanies);
   prefs._ms = listOf(prefs.mutedSources); prefs._mw = listOf(prefs.mutedWords);
 }
@@ -252,6 +255,8 @@ function storyRow(it, i) {
     it.topic !== "Other" ? h("button", { class: "tag", onclick: () => setOnly("topic", it.topic) }, it.topic) : null,
   ].filter(Boolean);
   const isNew = lastVisit && Date.parse(it.date) > lastVisit && !read.has(it.id);
+  const pic = it.img && prefs.thumbs ? h("img", { class: "thumb", src: it.img, alt: "", loading: "lazy", referrerpolicy: "no-referrer", onclick: () => openDetail(it) }) : null;
+  if (pic) pic.onerror = () => pic.remove();
   return h("li", { class: `story${lead ? " lead" : ""}${read.has(it.id) ? " read" : ""}${onWatch(it) ? " watch" : ""}`, id: "s-" + it.id },
     h("div", {},
       h("div", { class: "rank", "aria-hidden": "true" }, ranked ? i + 1 : ""),
@@ -271,7 +276,7 @@ function storyRow(it, i) {
           h("a", { class: "copy-one", href: safeUrl(it.url), target: "_blank", rel: "noopener", onclick: () => markRead(it) }, "Open original"),
           trUrl(it.url) ? h("a", { class: "copy-one tr", href: trUrl(it.url), target: "_blank", rel: "noopener", onclick: () => markRead(it) }, "Translate") : null,
 ))),
-    h("div", { class: "acts" },
+    h("div", { class: "acts" }, pic,
       h("button", { class: "icon-btn", "aria-pressed": String(!!saved[it.id]), "aria-label": saved[it.id] ? "Remove from saved" : "Save story", title: saved[it.id] ? "Remove from saved" : "Save story", onclick: () => toggleSaved(it) }, svg(ICON.star))));
 }
 
@@ -295,8 +300,21 @@ function renderList() {
           h("p", {}, state.range < 168 && state.tab !== "saved" ? `Nothing in the last ${rangeTxt}. Widen the time range or drop a filter.` : "Try removing a filter or two."),
           state.range < 168 && state.tab !== "saved" ? h("button", { class: "btn", onclick: () => { state.range = 168; render(); } }, "Search the last 7 days") : h("button", { class: "btn", onclick: clearAll }, "Clear all filters"));
     $("#list").replaceChildren(empty);
-  } else $("#list").replaceChildren(...shown.map(storyRow));
+  } else $("#list").replaceChildren(...[state.tab !== "saved" && prefs.glance ? glance(all) : null, ...shown.map(storyRow)].filter(Boolean));
   $("#more").hidden = all.length <= state.limit;
+}
+
+// A few figures that sum up what is on screen.
+function glance(all) {
+  const tally = (get) => { const m = new Map(); for (const it of all) for (const v of get(it)) if (v && v !== "Other") m.set(v, (m.get(v) ?? 0) + 1); return [...m].sort((a, b) => b[1] - a[1]); };
+  const places = tally((it) => it.countries ?? []), topics = tally((it) => [it.topic]), firms = tally((it) => it.companies ?? []);
+  const seen = new Set(); let mw = 0;
+  for (const it of all) { const k = it.facts?.project ?? it.id, v = mwOf(it); if (v && v <= 5000 && !seen.has(k)) { seen.add(k); mw += v; } }
+  const fig = (v, l) => h("div", {}, h("strong", {}, v), h("span", {}, l));
+  const row = (label, list, key) => list.length ? h("p", {}, h("span", { class: "gl" }, label), list.slice(0, 4).flatMap(([n, c], j) => [j ? ", " : null, h("button", { onclick: () => setOnly(key, n) }, n), h("i", {}, ` ${c}`)])) : null;
+  return h("li", { class: "glance" },
+    h("div", { class: "figs" }, fig(String(all.length), all.length === 1 ? "story" : "stories"), fig(String(places.length), "countries"), mw ? fig(mw >= 1000 ? `${(mw / 1000).toFixed(1)} GW` : `${Math.round(mw)} MW`, "in named projects") : null),
+    h("div", { class: "rows" }, row("Most active", places, "country"), row("Mostly about", topics, "topic"), row("In the news", firms, "company")));
 }
 
 function renderEdition() {
@@ -843,6 +861,12 @@ function openSettings() {
       sel("size", "Text size", [["compact", "Small"], ["normal", "Standard"], ["large", "Large"]]),
       sel("density", "Spacing", [["comfortable", "Comfortable"], ["compact", "Compact, more stories per screen"]]),
       sw("briefs", "Show summaries", "The one-line brief under each headline.")),
+    group("What is on screen", "Switch off what you do not use. Top stories always stays.",
+      h("div", { class: "set wide" }, h("div", { class: "lab" }, "Tabs to show"), h("div", { class: "checks" }, [["latest", "Latest"], ["policy", "Policy & law"], ["ministries", "Ministries"], ["grids", "Grids"], ["electrification", "Electrification"], ["map", "Map"], ["saved", "Saved"]].map(([k, t]) => { const b = h("button", { class: "chip", "aria-pressed": String(!prefs.hideTabs.includes(k)), onclick: () => { const on = prefs.hideTabs.includes(k); save("hideTabs", on ? prefs.hideTabs.filter((x) => x !== k) : [...prefs.hideTabs, k]); b.setAttribute("aria-pressed", String(on)); if (!on && state.tab === k) { state.tab = "brief"; render(); } } }, t); return b; }))),
+      sw("glance", "Figures at the top", "Stories, countries and megawatts for what is on screen."),
+      sw("where", "Country above each headline"),
+      sw("thumbs", "Pictures in the list"),
+      sw("rowLinks", "Open original and Translate under each story", "They are always inside the story sheet.")),
     group("Your briefing", "What you see when you open WindBrief.",
       sel("startWith", "Open with", [["last", "Where I left off"], ["clean", "Everything, no filters"], ...views.map((v) => [v.name, `My view: ${v.name}`])]),
       sel("startTab", "First list", [["brief", "Top stories"], ["latest", "Latest"]], "Used when not opening where you left off."),
