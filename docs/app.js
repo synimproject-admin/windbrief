@@ -215,9 +215,17 @@ function renderChrome() {
   $("#applied").replaceChildren(...chips);
 }
 
+const favs = () => String(prefs.watchCountries ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+const isFav = (c) => prefs._wc.includes(c.toLowerCase());
+function toggleFav(c) {
+  const list = favs(), on = isFav(c);
+  prefs.watchCountries = (on ? list.filter((x) => x.toLowerCase() !== c.toLowerCase()) : [...list, c]).join(", ");
+  const { _wc, _wco, _ms, _mw, ...clean } = prefs; store.set("prefs", clean); applyPrefs(); render();
+  toast(on ? `${c} removed from your favourites.` : `${c} added to your favourites. Its stories now rank higher.`);
+}
 const placeOf = (it) => ((it.countries ?? []).length ? it.countries.slice(0, 3).join(" · ") : it.region && it.region !== "Global" ? it.region : "Global");
 const kicker = (it) => h("p", { class: "where" }, (it.countries ?? []).length
-  ? it.countries.slice(0, 3).flatMap((c, j) => [j ? " · " : null, h("button", { title: `Open the ${c} brief`, onclick: () => openCountry(c) }, c)])
+  ? it.countries.slice(0, 3).flatMap((c, j) => [j ? " · " : null, h("button", { title: `Open the ${c} brief`, onclick: () => openCountry(c) }, isFav(c) ? "★ " : null, c)])
   : placeOf(it), (it.countries ?? []).length > 3 ? ` +${it.countries.length - 3}` : null);
 const folded = new Set(["region", "country", "company", "source"]);
 function renderFacets() {
@@ -319,7 +327,7 @@ function glance(all) {
   const row = (label, list, key) => list.length ? h("p", {}, h("span", { class: "gl" }, label), list.slice(0, 4).flatMap(([n, c], j) => [j ? ", " : null, h("button", { onclick: () => setOnly(key, n) }, n), h("i", {}, ` ${c}`)])) : null;
   return h("li", { class: "glance" },
     h("div", { class: "figs" }, fig(String(all.length), all.length === 1 ? "story" : "stories"), fig(String(places.length), "countries"), mw ? fig(mw >= 1000 ? `${(mw / 1000).toFixed(1)} GW` : `${Math.round(mw)} MW`, "in named projects") : null),
-    h("div", { class: "rows" }, row("Most active", places, "country"), row("Mostly about", topics, "topic"), row("In the news", firms, "company")));
+    h("div", { class: "rows" }, favs().length ? h("p", {}, h("span", { class: "gl" }, "Favourites"), favs().flatMap((c, j) => [j ? ", " : null, h("button", { onclick: () => openCountry(c) }, `★ ${c}`), h("i", {}, ` ${all.filter((it) => (it.countries ?? []).some((x) => x.toLowerCase() === c.toLowerCase())).length}`)])) : null, row("Most active", places, "country"), row("Mostly about", topics, "topic"), row("In the news", firms, "company")));
 }
 
 function renderEdition() {
@@ -680,6 +688,7 @@ async function openCountry(c) {
     h("div", { class: "glance c-figs" }, h("div", { class: "figs" }, fig(String(all.length), all.length === 1 ? "story" : "stories"), fig(String(projects.length), "projects on record"), mw ? fig(fmtCap(mw), "in those projects") : null, fig(String(firms.size), "companies"))),
     h("div", { class: "cta" },
       h("button", { class: "btn", onclick: () => setOnly("country", c) }, "Show only these stories"),
+      h("button", { class: "btn line", "aria-pressed": String(isFav(c)), onclick: () => { toggleFav(c); openCountry(c); } }, isFav(c) ? "★ Favourite" : "☆ Add to favourites"),
       h("button", { class: "btn line", onclick: () => { setOnly("country", c); state.range = 168; render(); openOnePage(); } }, "One-page brief")),
     all.length ? null : h("p", { class: "note" }, "No stories about this country in the last 7 days."),
     sec("Policy and law", "sec-about", all.filter((it) => DESKS.policy.test(it))),
@@ -927,7 +936,7 @@ function openSettings() {
       sel("startRange", "Time range", [[24, "Last 24 hours"], [48, "Last 48 hours"], [168, "Last 7 days"]]),
       sel("topN", "Stories in the top list", [[10, "10"], [20, "20"], [30, "30"], [50, "50"]]),
       sel("refreshMin", "Check for new stories", [[5, "Every 5 minutes"], [10, "Every 10 minutes"], [30, "Every 30 minutes"], [0, "Only when I press Refresh"]])),
-    group("Watchlist", "Stories about these rank higher and carry a Watchlist mark.",
+    group("Favourites", "Stories about these rank higher and carry a mark. You can also add a country from its brief: click the country above any headline.",
       txt("watchCountries", "Countries", "Separate with commas.", "United Kingdom, Taiwan, Poland"),
       txt("watchCompanies", "Companies and projects", "Also matched against headlines.", "Ørsted, Vestas, Hornsea")),
     group("Leave out", "Hidden everywhere except Saved.",
