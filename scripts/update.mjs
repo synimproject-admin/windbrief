@@ -7,7 +7,7 @@ import { XMLParser } from "fast-xml-parser";
 import { SEARCHES, FEEDS, FOREIGN, TIER1, BLOCKED } from "./sources.mjs";
 import { translateTitles, translateText } from "./translate.mjs";
 import { SEGMENTS, TOPICS, REGIONS, COUNTRIES, COUNTRY_MATCHERS, COMPANY_MATCHERS, regionOf } from "./taxonomy.mjs";
-import { classifyWithAI } from "./ai.mjs";
+import { classifyWithAI, groupWithAI } from "./ai.mjs";
 import { addFactSheets } from "./facts.mjs";
 const TLD_COUNTRY = { uk: "United Kingdom", ie: "Ireland", de: "Germany", fr: "France", es: "Spain", it: "Italy", nl: "Netherlands", be: "Belgium", dk: "Denmark", se: "Sweden", no: "Norway", fi: "Finland", pl: "Poland", pt: "Portugal", gr: "Greece", tr: "Turkey", au: "Australia", nz: "New Zealand", in: "India", jp: "Japan", kr: "South Korea", cn: "China", tw: "Taiwan", vn: "Vietnam", ph: "Philippines", br: "Brazil", mx: "Mexico", ar: "Argentina", cl: "Chile", za: "South Africa", ca: "Canada", eus: "Spain", cat: "Spain", gal: "Spain", co: "Colombia", pe: "Peru", uy: "Uruguay", ng: "Nigeria", gh: "Ghana", ke: "Kenya", eg: "Egypt", ma: "Morocco", hk: "China", my: "Malaysia", sg: "Singapore", id: "Indonesia", th: "Thailand", pk: "Pakistan", bd: "Bangladesh", lk: "Sri Lanka", ae: "United Arab Emirates", sa: "Saudi Arabia", il: "Israel", ch: "Switzerland", at: "Austria", cz: "Czech Republic", hu: "Hungary", ro: "Romania", bg: "Bulgaria", hr: "Croatia", rs: "Serbia", ua: "Ukraine", ee: "Estonia", lv: "Latvia", lt: "Lithuania", sk: "Slovakia", ru: "Russia" };
 const LANG_COUNTRY = { ja: "Japan", ko: "South Korea", vi: "Vietnam", pl: "Poland", tr: "Turkey", da: "Denmark", sv: "Sweden", no: "Norway", it: "Italy", nl: "Netherlands", de: "Germany", fr: "France", "zh-CN": "China", "zh-TW": "Taiwan", fi: "Finland", el: "Greece", ro: "Romania", cs: "Czech Republic", hu: "Hungary", uk: "Ukraine", id: "Indonesia", th: "Thailand", hi: "India" };
@@ -291,16 +291,38 @@ async function main() {
   const live = items.filter((it) => !it.hidden && Date.parse(it.date) > now - 8 * DAY);
   for (const it of live) Object.assign(it, { _d: Date.parse(it.date), _f: figs(it.title), _c: new Set(it.companies), _k: new Set(it.countries) });
   const leads = []; let folded = 0;
-  for (const it of live.sort((a, b) => (TIER1.test(b.source) - TIER1.test(a.source)) || (!!a.lang - !!b.lang) || ((b.n ?? 1) - (a.n ?? 1)) || (b.score - a.score))) {
-    const lead = leads.find((l) => sameEvent(l, it));
-    if (!lead) { leads.push(it); continue; }
+  const fold = (lead, it) => {
     const have = new Set([lead.source, ...(lead.sources ?? []).map((x) => x.n)]);
     lead.sources ??= [];
     for (const x of [{ n: it.source, u: it.url, ...(it.lang ? { l: it.lang } : {}) }, ...(it.sources ?? [])]) if (!have.has(x.n)) { have.add(x.n); lead.sources.push(x); }
     lead.n = Math.max(lead.n ?? 1, have.size); lead.sources = lead.sources.slice(0, 12);
     for (const k of ["brief", "img", "facts", "geo", "x"]) if (!lead[k] && it[k]) lead[k] = it[k];
     if (!lead.countries.length && it.countries.length) { lead.countries = it.countries; lead.region = it.region; }
+    lead.score = Math.max(lead.score, it.score);
     it.hidden = true; it.dup = lead.id; folded++;
+  };
+  // With an AI key, Claude decides which headlines report the same event; the word rules below are the fallback.
+  const recent = live.filter((it) => it._d > now - 4 * DAY).sort((a, b) => a._d - b._d).slice(-900);
+  const unchecked = new Set(recent.filter((it) => !it.gp).sort((a, b) => b._d - a._d).slice(0, 400));
+  const grouped = await groupWithAI(recent, (it) => unchecked.has(it));
+  if (grouped.enabled) {
+    const byId = new Map(items.map((it) => [it.id, it]));
+    const root = (it) => { for (let i = 0; it.dup && byId.get(it.dup) && i < 10; i++) it = byId.get(it.dup); return it; };
+    for (const i of grouped.decided) recent[i].gp = 1;
+    for (const [i, j] of grouped.pairs) {
+      const a = root(recent[i]), b = root(recent[j]);
+      if (a === b) continue;
+      // Keep the specialist, English-language, most-carried version as the headline.
+      const rank = (x) => (TIER1.test(x.source) ? 4 : 0) + (x.lang ? 0 : 2) + Math.min(1.9, (x.n ?? 1) / 10);
+      const [lead, other] = rank(a) >= rank(b) ? [a, b] : [b, a];
+      fold(lead, other);
+    }
+    console.log(`AI grouping: ${grouped.decided.size} headlines checked, ${folded} folded into another story`);
+  }
+  for (const it of grouped.enabled ? [] : live.sort((a, b) => (TIER1.test(b.source) - TIER1.test(a.source)) || (!!a.lang - !!b.lang) || ((b.n ?? 1) - (a.n ?? 1)) || (b.score - a.score))) {
+    const lead = leads.find((l) => sameEvent(l, it));
+    if (!lead) { leads.push(it); continue; }
+    fold(lead, it);
   }
   console.log(`same-event stories folded together: ${folded}`);
   // Round-ups, opinion and promotional pieces rank below news.
@@ -309,7 +331,7 @@ async function main() {
   const clean = items.map(({ _t, _d, _f, _c, _k, ...it }) => it).sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
   await mkdir(new URL("docs/data/", ROOT), { recursive: true });
   await writeFile(STORE, JSON.stringify({ meta: store.meta, items: clean }));
-  const published = clean.filter((it) => !it.hidden).map(({ snippet, seen, cls, hidden, lk, rs, im, ft, dup, ...it }) => ({ ...it, score: Math.max(0, it.score - (SOFT.test(it.title) ? 14 : 0)) }));
+  const published = clean.filter((it) => !it.hidden).map(({ snippet, seen, cls, hidden, lk, rs, im, ft, dup, gp, ...it }) => ({ ...it, score: Math.max(0, it.score - (SOFT.test(it.title) ? 14 : 0)) }));
   await writeFile(OUT, JSON.stringify({ generated: new Date(now).toISOString(), mode, sourcesOk: ok, sourcesTotal: sources.length, items: published }));
   console.log(`published ${published.length} stories (${mode})`);
 }
