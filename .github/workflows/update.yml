@@ -69,13 +69,3 @@ jobs:
           path: docs
       - id: deploy
         uses: actions/deploy-pages@v4
-      - name: Publish the same edition on the neutral address
-        # Runs only once the Cloudflare permission is stored as a repository secret.
-        continue-on-error: true
-        run: |
-          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "No Cloudflare permission stored yet; skipping."; exit 0; fi
-          npx --yes wrangler@4 pages deploy docs --project-name noticias-eolica --branch main --commit-dirty=true
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          WRANGLER_SEND_METRICS: "false"
