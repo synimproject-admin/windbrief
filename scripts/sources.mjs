@@ -87,6 +87,13 @@ export const SEARCHES = [
   ["site:energyvoice.com wind", 3],
   ["site:reuters.com wind OR renewables", 3],
   ["site:bloomberg.com \"wind\" energy", 3],
+  ["site:reuters.com \"offshore wind\" OR \"wind farm\" OR \"wind power\" OR \"wind turbine\"", 3],
+  ["site:ft.com wind OR \"offshore wind\" OR renewables OR \"wind farm\"", 4],
+  ["site:bloomberg.com \"offshore wind\" OR \"wind farm\" OR \"wind power\" OR renewables", 3],
+  ["site:apnews.com \"offshore wind\" OR \"wind farm\" OR \"wind energy\"", 4],
+  ["site:wsj.com OR site:nytimes.com \"offshore wind\" OR \"wind farm\" OR \"wind power\" OR \"wind energy\"", 4],
+  ["site:theguardian.com OR site:bbc.com OR site:bbc.co.uk \"offshore wind\" OR \"wind farm\" OR \"wind power\"", 4],
+  ["site:economist.com OR site:cnbc.com OR site:asia.nikkei.com \"offshore wind\" OR \"wind farm\" OR \"wind power\" OR \"wind energy\"", 5],
 ].map(([q, days]) => ({ kind: "search", name: q, url: gn(q, days) }));
 
 // The same watch in the local press of the main wind markets. Headlines are translated to English.
@@ -199,3 +206,6 @@ export const TIER1 = /^(reNEWS|renews\.biz|Offshore Wind|offshoreWIND\.biz|Recha
 
 // Aggregators and promo wires that add noise rather than news.
 export const BLOCKED = /^(MSN|Yahoo|Yahoo Finance|AOL|openPR|EIN Presswire|GlobeNewswire|PR Newswire|Business Wire|MarketBeat|Simply Wall St|Investing\.com|TipRanks|The Motley Fool|Seeking Alpha|Zacks|Benzinga|StockTitan|Stock Titan|IndexBox|Market Research|Fortune Business Insights|TradingView|Insider Monkey|ACCESS Newswire|newswire\.ca|Barchart)/i;
+
+// The global mainstream press: its wind stories always lead the front page.
+export const GLOBAL = /^(Reuters|Financial Times|FT|Bloomberg|Bloomberg\.com|Bloomberg News|AP News|Associated Press|The Associated Press|WSJ|The Wall Street Journal|The New York Times|The Guardian|BBC|BBC News|The Economist|CNBC|Nikkei Asia|AFP|The Washington Post|Politico|POLITICO|The Times|The Telegraph)$/i;

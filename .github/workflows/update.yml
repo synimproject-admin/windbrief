@@ -86,8 +86,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          others() { gh run list -R "$GITHUB_REPOSITORY" --workflow update.yml --limit 20 --json databaseId,status -q "[.[] | select(.status != \"completed\" and .databaseId != $GITHUB_RUN_ID)] | length"; }
+          # Each call is retried: one hiccup of GitHub's API must not break the chain.
+          others() { for i in 1 2 3 4 5; do n=$(gh run list -R "$GITHUB_REPOSITORY" --workflow update.yml --limit 20 --json databaseId,status -q "[.[] | select(.status != \"completed\" and .databaseId != $GITHUB_RUN_ID)] | length" 2>/dev/null) && [ -n "$n" ] && { echo "$n"; return; }; sleep 20; done; echo 0; }
           [ "$(others)" = "0" ] || { echo "Another run is already waiting."; exit 0; }
           sleep 540
           [ "$(others)" = "0" ] || { echo "Another run is already waiting."; exit 0; }
-          gh workflow run update.yml -R "$GITHUB_REPOSITORY" --ref main
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            gh workflow run update.yml -R "$GITHUB_REPOSITORY" --ref main && exit 0
+            [ "$(others)" = "0" ] || { echo "The next run is booked after all."; exit 0; }
+            echo "Could not book the next run (try $i); waiting."; sleep $(( i * 30 ))
+          done
+          exit 1

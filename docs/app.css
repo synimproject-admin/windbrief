@@ -777,3 +777,8 @@ mark { background: color-mix(in oklch, var(--gold) 30%, transparent); color: inh
 .globe-tip[hidden] { display: none; }
 :root[data-theme="dark"] .bigmap:not(.sat) .maplibregl-canvas { filter: invert(1) hue-rotate(180deg) brightness(1.5) contrast(0.85) saturate(0.6); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .bigmap:not(.sat) .maplibregl-canvas { filter: invert(1) hue-rotate(180deg) brightness(1.5) contrast(0.85) saturate(0.6); } }
+
+/* Latest: room for the time, so it never sits on the headline */
+.story.timed, .story.timed:not(.open) { grid-template-columns: 3.9rem minmax(0, 1fr) auto; }
+.story.timed .when, .story.timed .when.hot { font-size: 0.8125rem; line-height: 1.3; white-space: normal; padding-top: 0.2rem; }
+@media (max-width: 60rem) { .story.timed, .story.timed:not(.open) { grid-template-columns: 3.3rem minmax(0, 1fr) auto; } .story.timed .when, .story.timed .when.hot { font-size: 0.75rem; } }

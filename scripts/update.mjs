@@ -4,7 +4,7 @@ import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { XMLParser } from "fast-xml-parser";
-import { SEARCHES, FEEDS, FOREIGN, TIER1, BLOCKED } from "./sources.mjs";
+import { SEARCHES, FEEDS, FOREIGN, TIER1, BLOCKED, GLOBAL } from "./sources.mjs";
 import { translateTitles, translateText } from "./translate.mjs";
 import { SEGMENTS, TOPICS, REGIONS, COUNTRIES, COUNTRY_MATCHERS, COMPANY_MATCHERS, regionOf } from "./taxonomy.mjs";
 import { classifyWithAI, groupWithAI } from "./ai.mjs";
@@ -361,7 +361,7 @@ async function main() {
   const clean = items.map(({ _t, _d, _f, _c, _k, _v, ...it }) => it).sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
   await mkdir(new URL("docs/data/", ROOT), { recursive: true });
   await writeFile(STORE, JSON.stringify({ meta: store.meta, items: clean }));
-  const published = clean.filter((it) => !it.hidden).map(({ snippet, seen, cls, hidden, lk, rs, im, ft, dup, gp, ...it }) => ({ ...it, score: Math.max(0, it.score - (SOFT.test(it.title) ? 14 : 0)) }));
+  const published = clean.filter((it) => !it.hidden).map(({ snippet, seen, cls, hidden, lk, rs, im, ft, dup, gp, ...it }) => ({ ...it, score: Math.max(0, it.score - (SOFT.test(it.title) ? 14 : 0)), ...(GLOBAL.test(String(it.source).trim()) && !it.lang ? { g: WIND_NEWS.test(it.title) ? 2 : 1 } : {}) }));
   await writeFile(OUT, JSON.stringify({ generated: new Date(now).toISOString(), mode, sourcesOk: ok, sourcesTotal: sources.length, items: published, auctions }));
   console.log(`published ${published.length} stories (${mode})`);
   await morning(published, now);
@@ -370,6 +370,7 @@ async function main() {
 if (import.meta.url === pathToFileURL(process.argv[1]).href) main().catch((e) => { console.error(e.message); process.exit(1); });
 
 // ---------- morning brief: the ten wind stories of the day, frozen once each morning ----------
+const WIND_NEWS = /\b(offshore wind|onshore wind|floating wind|wind[- ]?(farm|park|power|energy|turbine|project|industry|sector|developer|auction|capacity)s?|turbine (maker|order)s?|Vestas|Siemens Gamesa|Nordex|Goldwind|Mingyang|[ØO]rsted)\b/i;
 async function morning(published, now) {
   const FILE = new URL("docs/data/morning.json", ROOT);
   const local = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Madrid", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23" }).formatToParts(new Date(now));
@@ -382,7 +383,7 @@ async function morning(published, now) {
   const tidy = (x) => (!x || /[.!?…]$/.test(x) ? x : x.replace(/\s+\S*$/, "") + "…");
   const line = (it) => tidy(first(it.brief)) || fact(it) || [it.topic !== "Other" ? it.topic : "", (it.companies ?? []).slice(0, 3).join(", ")].filter(Boolean).join(" · ");
   const pool = published.filter((it) => /wind/i.test(it.segment) && now - Date.parse(it.date) < 30 * 36e5)
-    .map((it) => ({ it, s: it.score + Math.min(20, 5 * ((it.n ?? 1) - 1)) + (it.brief ? 5 : 0) + (it.facts ? 3 : 0) }))
+    .map((it) => ({ it, s: it.score + Math.min(20, 5 * ((it.n ?? 1) - 1)) + (it.brief ? 5 : 0) + (it.facts ? 3 : 0) + (it.g === 2 ? 20 : 0) }))
     .sort((a, b) => b.s - a.s);
   const COMMON = new Set("wind farm farms offshore onshore energy power project projects turbine turbines new with from for the and its into will more than first gw mw renewable renewables capacity plan plans".split(" "));
   const words = (t) => new Set(t.toLowerCase().normalize("NFD").replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length > 2 && !COMMON.has(w)));

@@ -160,7 +160,7 @@ const activeCount = () => FACETS.reduce((n, { key }) => n + (state.f[key]?.lengt
 
 // ---------- filtering ----------
 const ageH = (it) => (Date.now() - Date.parse(it.date)) / 36e5;
-const eff = (it) => it.score + Math.min(24, 5 * ((it.n ?? 1) - 1)) - Math.min(ageH(it), 72) * prefs.fresh + (onWatch(it) ? prefs.favBoost : 0) + 14 * ((prefs.weights[it.topic] ?? 0) + (prefs.weights[it.segment] ?? 0));
+const eff = (it) => it.score + Math.min(24, 5 * ((it.n ?? 1) - 1)) - Math.min(ageH(it), 72) * prefs.fresh + (onWatch(it) ? prefs.favBoost : 0) + (it.g === 2 ? 40 : it.g ? 8 : 0) + 14 * ((prefs.weights[it.topic] ?? 0) + (prefs.weights[it.segment] ?? 0));
 function matches(it, skip) {
   if (state.tab !== "saved" && (ageH(it) > state.range || (prefs.hideRead && read.has(it.id)))) return false;
   if (state.q) {
@@ -336,7 +336,7 @@ function storyRow(it, i) {
   const open = isOpen(it);
   const fold = h("button", { class: "icon-btn fold", "aria-expanded": String(open), "aria-label": "Open or close this story", title: open ? "Close" : "Open: summary, picture and links" }, svg(ICON.chev));
   fold.onclick = () => toggleRow(it, fold.closest("li"), fold);
-  return h("li", { class: `story${open ? " open" : ""}${lead ? " lead" : ""}${read.has(it.id) ? " read" : ""}${onWatch(it) ? " watch" : ""}${justIn.has(it.id) ? " just" : ""}`, id: "s-" + it.id },
+  return h("li", { class: `story${open ? " open" : ""}${lead ? " lead" : ""}${read.has(it.id) ? " read" : ""}${onWatch(it) ? " watch" : ""}${justIn.has(it.id) ? " just" : ""}${ranked ? "" : " timed"}`, id: "s-" + it.id },
     h("div", {},
       h("div", { class: "rank", "aria-hidden": "true" }, ranked ? i + 1 : ""),
       !ranked ? h("div", { class: "when" + hot }, ago(it.date)) : null),
